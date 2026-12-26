@@ -1,33 +1,56 @@
 <div align="center">
 
-<img src="docs/hero.webp" alt="A floating island spawn at sunset, with a cathedral, timber village, cherry trees and three portal islands" width="100%">
+<img src="docs/banner.webp" alt="The name PandaBuild in giant block letters above a floating island with a cathedral, cherry trees and portal islands" width="100%">
 
-# PandaBuild
+### Ask your AI agent for a Minecraft build. Get one you can paste into your world.
 
-**Ask your AI agent for a Minecraft build. Get a finished `.schem` or `.litematic`.**
+PandaBuild lets AI agents design spawns, terrain and working redstone farms, look at them,<br>
+test them, and save them as `.schem` or `.litematic`.
 
 [![CI](https://github.com/PandaScript-Studios/PandaBuild/actions/workflows/ci.yml/badge.svg)](https://github.com/PandaScript-Studios/PandaBuild/actions/workflows/ci.yml)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-2ea44f)](LICENSE)
+[![Minecraft Java Edition](https://img.shields.io/badge/Minecraft-Java_Edition-62b47a)](#good-to-know)
 [![Made with Rust](https://img.shields.io/badge/made_with-Rust-b7410e)](Cargo.toml)
 [![Works over MCP](https://img.shields.io/badge/works_over-MCP-6f42c1)](https://modelcontextprotocol.io)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Gallery](#gallery) · [Farms](#farms-and-redstone) · [Paste it in game](#paste-it-in-game) · [Building guide](GUIDE.md)
+**[Get started](#get-started)** · [How it works](#how-it-works) · [Farms](#farms-that-are-tested-before-you-build-them) · [Gallery](#gallery) · [Paste it in game](#paste-it-in-game)
 
 </div>
 
-> *"Make me a spawn for my server."*
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/harbour.webp" alt="A medieval harbour town on a floating island, with a lighthouse, ships and red roofs" width="100%">
 
-The agent plans the build, writes it as a script, looks at renders of the result and fixes what looks weak. PandaBuild gives it the blocks, the renderer and the exporter.
+**Builds that look designed**
 
-**There are no preset buildings, trees or styles.** Every shape and block in these pictures was chosen by an AI agent.
+> *"Make me a spawn for my server. Medieval harbour theme, 4 portals."*
+
+</td>
+<td width="50%" valign="top">
+<img src="docs/kelp-farm.webp" alt="An automatic kelp farm with glass tanks, observers, redstone and hoppers" width="100%">
+
+**Farms tested on a real server**
+
+> *"Invent a kelp farm that smelts its own fuel. Test it and show me the rates."*
+
+</td>
+</tr>
+</table>
+
+**There are no preset buildings, trees or farms.** An AI agent chose every block in these pictures, including the letters at the top.
+
+## Watch one come together
 
 <div align="center">
-<img src="docs/turntable.webp" alt="The spawn island rotating through a full turn" width="80%">
+<img src="docs/grow.webp" alt="The spawn island rising layer by layer as the camera circles it, from bare rock to a finished village and cathedral" width="100%">
 </div>
 
-## Quick start
+This is the example spawn, about 780,000 blocks. Its full source is in [`examples/spawn`](examples/spawn).
 
-**1. Install.** You need [Rust](https://rustup.rs) 1.89 or newer, a C++ compiler, and Minecraft Java Edition launched at least once.
+## Get started
+
+**1. Install it.** You need [Rust](https://rustup.rs) 1.89 or newer, a C++ compiler, and Minecraft Java Edition launched at least once.
 
 ```bash
 cargo install --git https://github.com/PandaScript-Studios/PandaBuild
@@ -40,7 +63,9 @@ claude mcp add --scope user pandabuild -- pandabuild mcp
 ```
 
 <details>
-<summary>Other MCP clients</summary>
+<summary><b>Using another MCP client?</b></summary>
+
+<br>
 
 ```json
 {
@@ -54,7 +79,7 @@ If the client can't find `pandabuild`, use the full path: `~/.cargo/bin/pandabui
 
 </details>
 
-**3. Ask for something.**
+**3. Start a new session and ask.**
 
 ```text
 Use PandaBuild to make me a spawn for my server. Medieval harbour theme, 4 portals.
@@ -62,33 +87,24 @@ Show me renders as you go and keep improving it until it looks professional.
 ```
 
 > [!IMPORTANT]
-> PandaBuild uses the newest Minecraft version it finds in the official launcher, Prism or Modrinth. If your server is older, set `PANDABUILD_JAR` to that version's client `.jar` so the build only uses blocks your server has.
+> **Match your server's version.** PandaBuild uses the newest Minecraft it finds in the official launcher, Prism or Modrinth. If your server is older, set `PANDABUILD_JAR` to that version's client `.jar`, so the build only uses blocks your server has.
+
+Want farms too? They need [one more step](#set-up-farm-testing).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[You ask] --> B[Agent writes<br/>a build script]
+    A([You ask]) --> B[Agent writes<br/>a build script]
     B --> C[PandaBuild<br/>runs it]
-    C --> D[Agent looks<br/>at the renders]
-    D -- fixes what looks weak --> B
-    D -- happy with it --> E[.schem / .litematic]
+    C --> D{Agent looks at<br/>the renders}
+    D -- "fixes what looks weak" --> B
+    D -- "happy with it" --> E([.schem or .litematic])
 ```
 
-The example spawn is split into parts, and each script adds a layer:
+The agent does the designing. PandaBuild gives it hands and eyes: a fast script engine, a renderer that uses your own copy of Minecraft's textures, and a [guide to building well](GUIDE.md).
 
-<table>
-<tr>
-<td width="50%" align="center"><img src="docs/stage-1.webp" alt="A bare floating island"><br><b>1. Terrain</b></td>
-<td width="50%" align="center"><img src="docs/stage-2.webp" alt="The island with a cathedral, plaza and paths"><br><b>2. Landmark and paths</b></td>
-</tr>
-<tr>
-<td width="50%" align="center"><img src="docs/stage-3.webp" alt="Houses, bridges and portal islands added"><br><b>3. Village and portals</b></td>
-<td width="50%" align="center"><img src="docs/stage-4.webp" alt="The finished island with trees and vines"><br><b>4. Trees, water and plants</b></td>
-</tr>
-</table>
-
-Builds are written in [Luau](https://luau.org), a small, fast scripting language. This is a whole tower:
+Scripts are written in [Luau](https://luau.org), a small, fast language. This one is the whole tower on the right:
 
 <img align="right" src="docs/tower.webp" alt="The round stone tower with a green roof that this script builds" width="230">
 
@@ -117,57 +133,60 @@ end)
 
 <br clear="right">
 
-### What the agent gets
+<details>
+<summary><b>The tools your agent gets</b></summary>
+
+<br>
 
 | Tool | What it does |
 |---|---|
-| `guide` | Teaches building craft (shape, depth, palettes, lighting) and the script reference |
+| `guide` | Teaches building craft, redstone and how each kind of farm works |
 | `blocks` | Finds blocks by name or by closest colour |
-| `build` | Runs a script and reports mistakes with suggestions, such as "Close names: oak_planks" |
+| `build` | Runs a script and explains mistakes, such as "Close names: oak_planks" |
 | `render` | Takes pictures from any angle, at eye height, cut open, by day, at sunset or at night |
 | `facts` | Looks up exact drops, spawn odds and recipes in the game's own files |
 | `test` | Runs a farm on a private Minecraft server and measures it |
 | `export` | Writes `.schem` and `.litematic` files |
 
-Stair corners, fences, walls, glass panes and doors connect by themselves, as they do in the game. Renders use the textures from your own copy of Minecraft, with real shadows and block light.
+Stairs, fences, walls, glass panes, doors and redstone dust connect by themselves, as they do in the game.
 
-## Gallery
+</details>
 
-Every picture is a PandaBuild render of [`examples/spawn`](examples/spawn).
-
-<table>
-<tr>
-<td width="50%" align="center"><img src="docs/arrival.webp" alt="The cathedral seen from the plaza where players arrive"><br><b>What players see when they join</b></td>
-<td width="50%" align="center"><img src="docs/night.webp" alt="The plaza lit by lanterns at night"><br><b>The same plaza at night</b></td>
-</tr>
-<tr>
-<td width="50%" align="center"><img src="docs/cathedral.webp" alt="Inside the cathedral, looking down the nave to a crystal altar"><br><b>Inside the cathedral</b></td>
-<td width="50%" align="center"><img src="docs/village.webp" alt="A timber house beside a stream and a mossy stone wall"><br><b>A corner of the village</b></td>
-</tr>
-</table>
-
-## Farms and redstone
+## Farms that are tested before you build them
 
 <img src="docs/farms.webp" alt="A four-level sugar cane farm, and a cutaway showing its canes, pistons, observers and water" width="100%">
 
-Agents can design farms too, from scratch. They get a [guide to how every common farm type works](FARMS.md) and the game's exact drop, spawn and recipe numbers, so they can **calculate the output before building**. PandaBuild then checks the farm by running them on a **real Minecraft server** on your computer. It pastes the farm into an empty world, adds a player, fast-forwards and reports:
+**First the agent calculates.** It reads drops, spawn odds and recipes from the game's own files, and a [guide to how farms work](FARMS.md), so it can design new farms instead of copying old ones.
 
-- items per hour at every output, and whether the rate holds up
-- what the farm uses up, and the experience it gives
-- clogged hoppers, items left on the ground and blocks that broke
-- redstone timing, tick by tick
-- mobs that spawned where they shouldn't, or can't get out
+**Then it tests.** PandaBuild pastes the farm into a **real Minecraft server** running privately on your computer, adds a player and fast-forwards. This is part of the report for the [example farm](examples/farms/sugar-cane.luau) above:
 
 ```text
-Use PandaBuild to design a sugar cane farm for my SMP, at least 1,000 per hour.
-Our hoppers move an item every 16 ticks. Test it and show me the numbers.
+Ran 180.0 minutes of game time (216001 ticks) on paper-1.21.11-132 in 24 s
+
+Per hour:
+  storage: sugar_cane 321/h over the second half, 293/h over the whole run
+Lying on the ground, older than a minute: sugar_cane 1. Most stacks at: (1 4 0) x1
+
+Watched blocks over the first 200 ticks (tick: new state):
+  dust: 0: power=0 | 2: power=15 | 4: power=0 | 42: power=15 | 44: power=0
 ```
 
-Tests can use **your server's settings**: hopper speed, mob caps, simulation distance, game rules, or any other key in `spigot.yml`, `bukkit.yml` and Paper's world defaults. Point it at your server folder to copy them all.
+| It also tells you | So you know |
+|---|---|
+| Clogged hoppers and stuck items | What to fix before you spend hours building |
+| Items used up, and experience gained | What the farm costs to run and what else it gives |
+| Where mobs end up | Which spots need light, or a way out |
+| Rates with **your server's settings** | What to expect with your hopper speed, mob caps and game rules |
 
-Already have a farm as a `.schem`? Agents can load it, test it on your settings and use it as a starting point.
+Tests run in any overworld, nether or end biome, and with a structure's own spawns, such as a fortress. Already have a farm? Agents can load your `.schem`, test it and improve on it.
 
-**Set it up:** download a [Paper](https://papermc.io/downloads/paper) jar for your version (1.21.4 or newer), then add the server to Claude Code with these settings:
+### Set up farm testing
+
+Download a [Paper](https://papermc.io/downloads/paper) jar for your version (1.21.4 or newer), then add PandaBuild again with two settings:
+
+```bash
+claude mcp remove pandabuild -s user
+```
 
 ```bash
 claude mcp add --scope user pandabuild \
@@ -175,18 +194,53 @@ claude mcp add --scope user pandabuild \
   -- pandabuild mcp
 ```
 
-`PANDABUILD_EULA=true` means you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA). Paper needs Java 21, or Java 25 for Minecraft 26; set `PANDABUILD_JAVA` if that isn't your default `java`. If you added `pandabuild` before, run `claude mcp remove pandabuild -s user` first.
+`PANDABUILD_EULA=true` means you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA). Paper needs Java 21, or Java 25 for Minecraft 26. Set `PANDABUILD_JAVA` if that isn't your default `java`.
 
-The test world is empty, so mob farms do better there than in a world with unlit caves nearby. Tests can run in any nether, end or overworld biome, and with a structure's own spawns, such as a fortress. Raids, trading and slime chunks can't be measured yet. The [redstone and testing guide](REDSTONE.md) has the details, and [`examples/farms`](examples/farms) has this farm and a mob tower.
+Then ask:
+
+```text
+Use PandaBuild to design a sugar cane farm for my SMP, at least 1,000 per hour.
+Our hoppers move an item every 16 ticks. Test it and show me the numbers.
+```
+
+To match your server exactly, tell the agent where its folder is. PandaBuild copies the gameplay settings from there. The [testing guide](REDSTONE.md) has the details.
+
+## Gallery
+
+Every picture is a PandaBuild render, with real shadows and block light.
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/arrival.webp" alt="A cathedral seen from the plaza where players arrive"><br><b>Arriving at the example spawn</b></td>
+<td width="50%" align="center"><img src="docs/night.webp" alt="The same plaza lit by lanterns at night"><br><b>The same plaza at night</b></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/harbour-gates.webp" alt="A harbour square with a lighthouse and four themed portal gates"><br><b>Portal gates in the harbour town</b></td>
+<td width="50%" align="center"><img src="docs/village.webp" alt="A timber house beside a stream and a mossy stone wall"><br><b>A quiet corner of the village</b></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/cathedral.webp" alt="Inside the cathedral, looking down the nave to a crystal altar" width="100%"><br><b>Inside the cathedral</b></td>
+</tr>
+</table>
 
 ## Paste it in game
 
 - **WorldEdit or FAWE:** put the `.schem` in the plugin's `schematics` folder, then run `//schem load spawn` and `//paste -a`.
 - **Litematica:** put the `.litematic` in `.minecraft/schematics` and load it from the Litematica menu.
 
-WorldEdit pastes relative to the script's `0, 0, 0`. For the example, stand 64 blocks below where you want the plaza floor.
+WorldEdit pastes relative to the script's `0, 0, 0`. For the example spawn, stand 64 blocks below where you want the plaza floor.
 
-## Use it from the command line
+## Good to know
+
+- **Better requests make better builds.** Name a theme, a rough size and a few must-haves, and let the agent take several rounds. The AI model you use matters too.
+- **Some blocks look plain in renders.** Signs, banners, heads, chests and beds show as boxes, and entities such as item frames don't show at all.
+- **Tested rates are a best case for mob farms.** The test world has no caves to compete for spawns. Raids, trading and slime chunks can't be measured yet.
+- No Minecraft files are included in this repository.
+
+<details>
+<summary><b>Use it from the command line</b></summary>
+
+<br>
 
 ```bash
 git clone https://github.com/PandaScript-Studios/PandaBuild
@@ -204,13 +258,12 @@ pandabuild build examples/spawn/main.luau \
 | `pandabuild guide` | Prints the guide that agents read. Add `--redstone` or `--farms` for the other two |
 | `pandabuild mcp` | Starts the MCP server |
 
-## Good to know
+</details>
 
-- **Quality depends on the AI model** and how many rounds you let it take. Naming a theme, a size and a few must-haves helps a lot.
-- Renders show signs, banners, heads, chests and beds as plain boxes, and don't show entities such as item frames.
-- No Minecraft files are included in this repository.
+<details>
+<summary><b>Contribute</b></summary>
 
-## Contributing
+<br>
 
 Issues and pull requests are welcome. Run the full test suite with:
 
@@ -220,9 +273,13 @@ cargo test --release -- --include-ignored
 
 The ignored tests need a Minecraft jar, and one also needs the server settings above, so CI only runs the others.
 
+</details>
+
 ---
 
 <div align="center">
+
+Made something with it? [Show us in an issue](https://github.com/PandaScript-Studios/PandaBuild/issues).
 
 Made by [PandaScript](https://pandascript.dev) · [MIT licence](LICENSE) · Not affiliated with Mojang or Microsoft
 
