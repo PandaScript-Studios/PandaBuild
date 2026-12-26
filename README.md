@@ -1,59 +1,182 @@
+<div align="center">
+
+<img src="docs/hero.webp" alt="A floating island spawn at sunset, with a cathedral, timber village, cherry trees and three portal islands" width="100%">
+
 # PandaBuild
 
-PandaBuild lets AI agents design Minecraft builds, look at them, improve them and export them as `.litematic` or `.schem` files.
+**Ask your AI agent for a Minecraft build. Get a finished `.schem` or `.litematic`.**
 
-![A floating island spawn with a cathedral, village, cherry trees and portals](docs/skyhaven.png)
+[![CI](https://github.com/PandaScript-Studios/PandaBuild/actions/workflows/ci.yml/badge.svg)](https://github.com/PandaScript-Studios/PandaBuild/actions/workflows/ci.yml)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-2ea44f)](LICENSE)
+[![Made with Rust](https://img.shields.io/badge/made_with-Rust-b7410e)](Cargo.toml)
+[![Works over MCP](https://img.shields.io/badge/works_over-MCP-6f42c1)](https://modelcontextprotocol.io)
 
-Ask your agent for something like "make me a spawn for my server". The agent makes every design decision: it writes a build script, looks at renders of the result, and fixes what looks weak. PandaBuild runs the script, draws the pictures with real Minecraft textures and writes the files. It contains no preset buildings, trees or styles, so the result depends on the AI model you use and how many rounds you let it take.
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Gallery](#gallery) · [Paste it in game](#paste-it-in-game) · [Building guide](GUIDE.md)
 
-| | |
-|---|---|
-| ![View from the spawn point](docs/arrival.png) | ![The plaza at night](docs/night.png) |
+</div>
 
-These pictures are PandaBuild renders of [`examples/spawn`](examples/spawn), written by an AI agent.
+> *"Make me a spawn for my server."*
 
-## Install
+The agent plans the build, writes it as a script, looks at renders of the result and fixes what looks weak. PandaBuild gives it the blocks, the renderer and the exporter.
 
-You need [Rust](https://rustup.rs) 1.89 or newer, a C++ compiler, and Minecraft Java Edition launched at least once. Textures are read from your own copy of the game and none are included here.
+**There are no preset buildings, trees or styles.** Every shape and block in these pictures was chosen by an AI agent.
+
+<div align="center">
+<img src="docs/turntable.webp" alt="The spawn island rotating through a full turn" width="80%">
+</div>
+
+## Quick start
+
+**1. Install.** You need [Rust](https://rustup.rs) 1.89 or newer, a C++ compiler, and Minecraft Java Edition launched at least once.
 
 ```bash
 cargo install --git https://github.com/PandaScript-Studios/PandaBuild
 ```
 
-Add it to Claude Code:
+**2. Connect your agent.** For Claude Code:
 
 ```bash
-claude mcp add pandabuild -- pandabuild mcp
+claude mcp add --scope user pandabuild -- pandabuild mcp
 ```
 
-Other MCP clients take the same command:
+<details>
+<summary>Other MCP clients</summary>
 
 ```json
-{ "mcpServers": { "pandabuild": { "command": "pandabuild", "args": ["mcp"] } } }
+{
+  "mcpServers": {
+    "pandabuild": { "command": "pandabuild", "args": ["mcp"] }
+  }
+}
 ```
 
-PandaBuild uses the newest Minecraft version it finds in the official launcher, Prism or Modrinth. Files should match your server's version, so if the server is older, set `PANDABUILD_JAR` to that version's client `.jar`.
+If the client can't find `pandabuild`, use the full path: `~/.cargo/bin/pandabuild` with `~` written out.
 
-## Use it without MCP
+</details>
+
+**3. Ask for something.**
+
+```text
+Use PandaBuild to make me a spawn for my server. Medieval harbour theme, 4 portals.
+Show me renders as you go and keep improving it until it looks professional.
+```
+
+> [!IMPORTANT]
+> PandaBuild uses the newest Minecraft version it finds in the official launcher, Prism or Modrinth. If your server is older, set `PANDABUILD_JAR` to that version's client `.jar` so the build only uses blocks your server has.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[You ask] --> B[Agent writes<br/>a build script]
+    B --> C[PandaBuild<br/>runs it]
+    C --> D[Agent looks<br/>at the renders]
+    D -- fixes what looks weak --> B
+    D -- happy with it --> E[.schem / .litematic]
+```
+
+The example spawn is split into parts, and each script adds a layer:
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/stage-1.webp" alt="A bare floating island"><br><b>1. Terrain</b></td>
+<td width="50%" align="center"><img src="docs/stage-2.webp" alt="The island with a cathedral, plaza and paths"><br><b>2. Landmark and paths</b></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/stage-3.webp" alt="Houses, bridges and portal islands added"><br><b>3. Village and portals</b></td>
+<td width="50%" align="center"><img src="docs/stage-4.webp" alt="The finished island with trees and vines"><br><b>4. Trees, water and plants</b></td>
+</tr>
+</table>
+
+Builds are written in [Luau](https://luau.org), a small, fast scripting language. This is a whole tower:
+
+<img align="right" src="docs/tower.webp" alt="The round stone tower with a green roof that this script builds" width="230">
+
+```lua
+local wall = { "deepslate_bricks", "tuff_bricks",
+               "stone_bricks", "polished_andesite" }
+local roof = { "dark_prismarine", "warped_planks",
+               "oxidized_cut_copper" }
+
+fill(-9, 0, -9, 9, 44, 9, function(x, y, z)
+  local d = math.sqrt(x * x + z * z)
+  if y > 26 then
+    local t = (y - 26) / 18
+    if d > 8.6 * (1 - t) ^ 1.25 then return nil end
+    return ramp(roof, t, x, y, z, 0.8)
+  end
+  local flare = 2 * smoothstep(6, 0, y)
+              + 1.6 * smoothstep(21, 25, y)
+  if d > 5.5 + flare then return nil end
+  if d < 4.4 then return "air" end
+  local window = y % 9 > 4 and (x == 0 or z == 0)
+  if window then return "ochre_froglight" end
+  return ramp(wall, y / 26, x, y, z, 1.2)
+end)
+```
+
+<br clear="right">
+
+### What the agent gets
+
+| Tool | What it does |
+|---|---|
+| `guide` | Teaches building craft (shape, depth, palettes, lighting) and the script reference |
+| `blocks` | Finds blocks by name or by closest colour |
+| `build` | Runs a script and reports mistakes with suggestions, such as "Close names: oak_planks" |
+| `render` | Takes pictures from any angle, at eye height, cut open, by day, at sunset or at night |
+| `export` | Writes `.schem` and `.litematic` files |
+
+Stair corners, fences, walls, glass panes and doors connect by themselves, as they do in the game. Renders use the textures from your own copy of Minecraft, with real shadows and block light.
+
+## Gallery
+
+Every picture is a PandaBuild render of [`examples/spawn`](examples/spawn).
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/arrival.webp" alt="The cathedral seen from the plaza where players arrive"><br><b>What players see when they join</b></td>
+<td width="50%" align="center"><img src="docs/night.webp" alt="The plaza lit by lanterns at night"><br><b>The same plaza at night</b></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/cathedral.webp" alt="Inside the cathedral, looking down the nave to a crystal altar"><br><b>Inside the cathedral</b></td>
+<td width="50%" align="center"><img src="docs/village.webp" alt="A timber house beside a stream and a mossy stone wall"><br><b>A corner of the village</b></td>
+</tr>
+</table>
+
+## Paste it in game
+
+- **WorldEdit or FAWE:** put the `.schem` in the plugin's `schematics` folder, then run `//schem load spawn` and `//paste -a`.
+- **Litematica:** put the `.litematic` in `.minecraft/schematics` and load it from the Litematica menu.
+
+WorldEdit pastes relative to the script's `0, 0, 0`. For the example, stand 64 blocks below where you want the plaza floor.
+
+## Use it from the command line
 
 ```bash
-pandabuild build examples/spawn/main.luau --view "yaw=25 pitch=20" --export spawn.schem --export spawn.litematic
+git clone https://github.com/PandaScript-Studios/PandaBuild
+cd PandaBuild
+pandabuild build examples/spawn/main.luau \
+  --view "yaw=25 pitch=20" --export spawn.schem --export spawn.litematic
 ```
 
-`pandabuild guide` prints the script reference and building advice that agents read. `pandabuild blocks --near 7a6b5c` lists blocks by colour.
+| Command | What it does |
+|---|---|
+| `pandabuild build <script>` | Runs a script. Add `--view` for pictures and `--export` for files |
+| `pandabuild blocks --near 7a6b5c` | Lists blocks closest to a colour |
+| `pandabuild guide` | Prints the guide that agents read |
+| `pandabuild mcp` | Starts the MCP server |
 
-## Paste the result
+## Good to know
 
-- **WorldEdit or FAWE:** put the `.schem` in the plugin's `schematics` folder, then `//schem load spawn` and `//paste -a`. It pastes relative to the script's `0, 0, 0`, so for the example, stand 64 blocks below where you want the plaza floor.
-- **Litematica:** put the `.litematic` in `.minecraft/schematics`.
-
-## Limits
-
-- Signs, banners, heads and chests export without text, patterns or contents.
+- **Quality depends on the AI model** and how many rounds you let it take. Naming a theme, a size and a few must-haves helps a lot.
+- Signs, banners, heads and chests export without text, patterns or contents, and renders show them as plain boxes. Beds are boxes in renders too.
 - Entities such as item frames and armour stands aren't supported.
-- Renders show chests, beds, signs, heads and banners as plain boxes.
+- No Minecraft files are included in this repository.
 
-## Development
+## Contributing
+
+Issues and pull requests are welcome. Run the full test suite with:
 
 ```bash
 cargo test --release -- --include-ignored
@@ -61,4 +184,10 @@ cargo test --release -- --include-ignored
 
 The ignored tests need a Minecraft jar, so CI only runs the others.
 
-Licensed under [MIT](LICENSE). Not affiliated with Mojang or Microsoft.
+---
+
+<div align="center">
+
+Made by [PandaScript](https://pandascript.dev) · [MIT licence](LICENSE) · Not affiliated with Mojang or Microsoft
+
+</div>
