@@ -175,7 +175,7 @@ pub fn test(build: &Build, options: &Options) -> Result<String> {
             "WARNING: \"{label}\" filled up between counts, so the real rate is higher. Use a larger output or a shorter test."
         )?;
     }
-    bench.report_containers(&mut out, &containers, hours)?;
+    bench.report_containers(&mut out, &containers, &made, hours)?;
     bench.report_entities(&mut out)?;
     bench.report_experience(&mut out, hours)?;
     out += &broken;
@@ -591,7 +591,13 @@ impl Bench<'_> {
         (counts, stored.as_array().is_some_and(|l| l.len() >= slots(name)))
     }
 
-    fn report_containers(&mut self, out: &mut String, containers: &[Pos], hours: f64) -> Result<()> {
+    fn report_containers(
+        &mut self,
+        out: &mut String,
+        containers: &[Pos],
+        made: &BTreeMap<String, Vec<(u32, Counts)>>,
+        hours: f64,
+    ) -> Result<()> {
         let mut left = Counts::new();
         let mut before = Counts::new();
         let mut clogged = vec![];
@@ -612,9 +618,13 @@ impl Bench<'_> {
                 *left.entry(id).or_default() += n;
             }
         }
+        let delivered = |id: &String| -> u64 {
+            let samples = made.values().flatten();
+            samples.map(|(_, counts)| counts.get(id).copied().unwrap_or(0)).sum()
+        };
         let used: Vec<_> = before
             .iter()
-            .map(|(id, &n)| (id, n.saturating_sub(left.get(id).copied().unwrap_or(0))))
+            .map(|(id, &n)| (id, n.saturating_sub(left.get(id).copied().unwrap_or(0) + delivered(id))))
             .filter(|&(_, n)| n > 0)
             .map(|(id, n)| format!("{id} {:.0}/h ({n} items)", n as f64 / hours))
             .collect();

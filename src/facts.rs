@@ -137,8 +137,16 @@ impl Data {
             let rolls = mean(&spread(&pool["rolls"], 0)?);
             let shared: Vec<&Value> = functions(table).into_iter().chain(functions(pool)).collect();
             let weight = |e: &Value| e["weight"].as_f64().unwrap_or(1.0);
-            let all: f64 = array(&pool["entries"]).map(weight).sum();
             for entry in array(&pool["entries"]) {
+                // Only entries whose conditions hold take part. Assume no more of them hold than this one needs.
+                let own = conditions(&limits(entry)).1;
+                let all: f64 = array(&pool["entries"])
+                    .filter(|e| {
+                        let other = conditions(&limits(e)).1;
+                        other.is_empty() || other == own
+                    })
+                    .map(weight)
+                    .sum();
                 let part = chance.map(|c| c * rolls * scale * weight(entry) / all);
                 self.entry(entry, part, &when, &shared, rows, depth)?;
             }
@@ -193,40 +201,49 @@ impl Data {
                 }));
             }
             "item" => {
-                let mut average = [0.0; 2];
-                for (i, &level) in LEVELS.iter().enumerate() {
-                    let mut counts = Counts::from([(1, 1.0)]);
-                    for function in functions(entry).into_iter().chain(shared.iter().copied()) {
-                        counts = apply(function, counts, level)?;
+                let functions: Vec<&Value> = functions(entry).into_iter().chain(shared.iter().copied()).collect();
+                let potion = functions.iter().find_map(|f| f["id"].as_str());
+                let item = match potion {
+                    Some(potion) => format!("{} ({})", short(&entry["name"]), plain(potion)),
+                    None => short(&entry["name"]).into(),
+                };
+                let average = |terms: &[String]| -> Result<[f64; 2]> {
+                    let mut average = [0.0; 2];
+                    for (i, &level) in LEVELS.iter().enumerate() {
+                        let mut counts = Counts::from([(1, 1.0)]);
+                        for function in &functions {
+                            let (chance, needs) = conditions(&limits(function));
+                            if needs.is_empty() || needs == terms {
+                                let changed = apply(function, &counts, level)?;
+                                counts = mix(&counts, &changed, chance[i]);
+                            }
+                        }
+                        average[i] = scale[i] * counts.iter().map(|(&n, p)| n.max(0) as f64 * p).sum::<f64>();
                     }
-                    average[i] = scale[i] * counts.iter().map(|(&n, p)| n.max(0) as f64 * p).sum::<f64>();
+                    Ok(average)
+                };
+                let usual = average(&[])?;
+                // Some amounts depend on a block's state or the like. Each such case gets its own line.
+                let mut cases: Vec<Vec<String>> = functions.iter().map(|f| conditions(&limits(f)).1).collect();
+                cases.sort();
+                cases.dedup();
+                let mut special = vec![];
+                for case in cases.into_iter().filter(|c| !c.is_empty()) {
+                    let amount = average(&case)?;
+                    if amount != usual {
+                        special.push(Row {
+                            item: item.clone(),
+                            average: amount,
+                            when: [when.as_slice(), &case].concat(),
+                        });
+                    }
                 }
-                // Several set_count functions with their own conditions list one amount per condition.
-                let amounts: Vec<_> = functions(entry)
-                    .into_iter()
-                    .filter(|f| kind(f, "function") == "set_count" && !conditions(&limits(f)).1.is_empty())
-                    .map(|f| {
-                        Ok(format!(
-                            "{} {}",
-                            number(mean(&spread(&f["count"], 0)?)),
-                            conditions(&limits(f)).1.join(" and ")
-                        ))
-                    })
-                    .collect::<Result<_>>()?;
-                let mut when = when;
-                if !amounts.is_empty() {
-                    when.push(format!("or {}", amounts.join("; ")));
-                }
-                let potion = functions(entry).into_iter().find_map(|f| f["id"].as_str());
                 rows.push(Row {
-                    item: [short(&entry["name"]).to_string()]
-                        .into_iter()
-                        .chain(potion.map(|p| format!("({})", plain(p))))
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                    average,
+                    item,
+                    average: usual,
                     when,
                 });
+                rows.extend(special);
             }
             "tag" => rows.push(Row {
                 item: format!("one of #{}", short(&entry["name"])),
@@ -523,6 +540,17 @@ fn binomial(tries: i64, chance: f64) -> Counts {
     counts
 }
 
+/// The second result with the given chance, otherwise the first.
+fn mix(a: &Counts, b: &Counts, chance: f64) -> Counts {
+    let mut out = Counts::new();
+    for (counts, share) in [(a, 1.0 - chance), (b, chance)] {
+        for (&n, p) in counts {
+            *out.entry(n).or_default() += p * share;
+        }
+    }
+    out
+}
+
 fn plus(a: &Counts, b: &Counts) -> Counts {
     combine(a, b, |x, y| x + y)
 }
@@ -538,19 +566,16 @@ fn combine(a: &Counts, b: &Counts, join: impl Fn(i64, i64) -> i64) -> Counts {
 }
 
 /// Changes a stack's size the way a loot function does. Functions that only change the item do nothing here.
-fn apply(function: &Value, counts: Counts, level: i64) -> Result<Counts> {
-    // Amounts that depend on something other than luck are listed separately.
-    if !conditions(&limits(function)).1.is_empty() {
-        return Ok(counts);
-    }
+fn apply(function: &Value, counts: &Counts, level: i64) -> Result<Counts> {
     Ok(match kind(function, "function") {
         "set_count" => {
             let set = spread(&function["count"], 1)?;
-            if function["add"] == true { plus(&counts, &set) } else { set }
+            if function["add"] == true { plus(counts, &set) } else { set }
         }
         "enchanted_count_increase" => {
             let per_level = spread_continuous(&function["count"], level)?;
-            let more = plus(&counts, &per_level);
+            // A stack of less than nothing counts as empty first.
+            let more = combine(counts, &per_level, |n, extra| n.max(0) + extra);
             match function["limit"].as_i64() {
                 Some(limit) if limit > 0 => more.into_iter().fold(Counts::new(), |mut all, (n, p)| {
                     *all.entry(n.min(limit)).or_default() += p;
@@ -570,19 +595,19 @@ fn apply(function: &Value, counts: Counts, level: i64) -> Result<Counts> {
                         *times.entry(roll.max(1)).or_default() += share;
                     }
                     if level == 0 {
-                        counts
+                        counts.clone()
                     } else {
-                        combine(&counts, &times, |n, t| n * t)
+                        combine(counts, &times, |n, t| n * t)
                     }
                 }
                 "uniform_bonus_count" => {
                     let most = p["bonusMultiplier"].as_i64().context("bonus without a multiplier")? * level;
-                    plus(&counts, &(0..=most).map(|n| (n, 1.0 / (most + 1) as f64)).collect())
+                    plus(counts, &(0..=most).map(|n| (n, 1.0 / (most + 1) as f64)).collect())
                 }
                 "binomial_with_bonus_count" => {
                     let extra = p["extra"].as_i64().context("bonus without extra")?;
                     let chance = p["probability"].as_f64().context("bonus without a probability")?;
-                    plus(&counts, &binomial(level + extra, chance))
+                    plus(counts, &binomial(level + extra, chance))
                 }
                 formula => bail!("unknown bonus formula {formula}"),
             }
@@ -595,15 +620,15 @@ fn apply(function: &Value, counts: Counts, level: i64) -> Result<Counts> {
                 exact.unwrap_or(edge("min", f64::MIN)) as i64,
                 exact.unwrap_or(edge("max", f64::MAX)) as i64,
             );
-            counts.into_iter().fold(Counts::new(), |mut all, (n, p)| {
+            counts.iter().fold(Counts::new(), |mut all, (&n, p)| {
                 *all.entry(n.clamp(min, max)).or_default() += p;
                 all
             })
         }
-        "explosion_decay" | "set_components" | "copy_components" | "copy_state" | "furnace_smelt" => counts,
-        name if ["set_", "enchant_", "exploration_"].iter().any(|p| name.starts_with(p)) => counts,
+        "explosion_decay" | "set_components" | "copy_components" | "copy_state" | "furnace_smelt" => counts.clone(),
+        name if ["set_", "enchant_", "exploration_"].iter().any(|p| name.starts_with(p)) => counts.clone(),
         // Picks items by kind; it only matters here if it also changes how many there are.
-        "filtered" if !function.to_string().contains("count") => counts,
+        "filtered" if !function.to_string().contains("count") => counts.clone(),
         name => bail!("unknown loot function {name}"),
     })
 }

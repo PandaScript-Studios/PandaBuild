@@ -291,7 +291,11 @@ fn facts_match_known_odds() {
     let facts = facts::Data::load(&jar).unwrap();
     let find = |name| facts.find(name).unwrap();
     assert!(find("wither_skeleton").contains("wither_skeleton_skull 0.025 (Looting III: 0.055), only when a player"));
-    assert!(find("wither_skeleton").contains("coal 0.333 (Looting III: 1.556)"));
+    assert!(find("wither_skeleton").contains("coal 0.333 (Looting III: 1.833)"));
+    assert!(find("slime").contains("slime_ball 1 (Looting III: 2.5)"));
+    assert!(find("magma_cube").contains("magma_cream 0.25 (Looting III: 1.75)"));
+    assert!(find("nether_wart").contains("nether_wart 3 (Fortune III: 4.5), when age=3"));
+    assert!(find("sea_pickle").contains("sea_pickle 4, when pickles=4"));
     assert!(find("wheat").contains("wheat_seeds 2.714 (Fortune III: 4.429), when age=7"));
     assert!(find("diamond_ore").contains("diamond 1 (Fortune III: 2.2)"));
     assert!(find("fortress").contains("blaze 35.7%, groups of 2-3"));

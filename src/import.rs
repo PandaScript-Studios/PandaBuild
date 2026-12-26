@@ -75,7 +75,9 @@ pub fn schem(path: &Path, palette: &mut Palette) -> Result<World> {
         }
     }
 
-    for block in list(blocks.take("BlockEntities")) {
+    // Version 1 calls them TileEntities.
+    let contents = blocks.take("BlockEntities").or_else(|| blocks.take("TileEntities"));
+    for block in list(contents) {
         let at = position(&block).context("a block's contents have no position")?;
         let data = own_data(block);
         if version < NEW_ITEMS
