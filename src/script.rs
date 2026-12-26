@@ -2,7 +2,8 @@
 
 use crate::assets::Assets;
 use crate::blocks::{Palette, connect};
-use crate::world::{AIR, Pos, UNSET, World, hash};
+use crate::nbt::{Tag, compound};
+use crate::world::{AIR, Entity, Pos, UNSET, World, hash};
 use anyhow::{Context, Result, bail};
 use fastnoise_lite::{CellularReturnType, FastNoiseLite, FractalType, NoiseType};
 use mlua::{Function, Lua, MultiValue, Table, UserData, UserDataMethods, Value, VmState};
@@ -19,6 +20,10 @@ pub struct Build {
     pub world: World,
     pub palette: Palette,
     pub log: Vec<String>,
+    /// Where the player stands during a test.
+    pub player: Option<[f64; 3]>,
+    /// Commands a test runs at a given tick.
+    pub actions: Vec<(u32, String)>,
 }
 
 struct Canvas {
@@ -26,6 +31,8 @@ struct Canvas {
     worlds: Vec<World>,
     palette: Palette,
     log: Vec<String>,
+    player: Option<[f64; 3]>,
+    actions: Vec<(u32, String)>,
 }
 
 type Shared = Rc<RefCell<Canvas>>;
@@ -141,6 +148,7 @@ fn each((min, max): (Pos, Pos), mut f: impl FnMut(Pos) -> LuaResult<()>) -> LuaR
 
 struct Part {
     cells: Vec<(Pos, u16)>,
+    world: World,
     canvas: Shared,
 }
 
@@ -155,6 +163,14 @@ impl UserData for Part {
                 keep = o.get::<Option<bool>>("keep")?.unwrap_or(false);
             }
             let canvas = &mut *part.canvas.borrow_mut();
+            let place = |p: [f64; 3]| {
+                let (mut px, mut pz) = (if mirror { -p[0] } else { p[0] }, p[2]);
+                for _ in 0..turns {
+                    (px, pz) = (-pz, px);
+                }
+                [at[0] as f64 + px, at[1] as f64 + p[1], at[2] as f64 + pz]
+            };
+            let place_block = |p: Pos| place(p.map(f64::from)).map(|v| v as i32);
             let mut turned = rustc_hash::FxHashMap::default();
             for &(p, id) in &part.cells {
                 let new = match turned.get(&id) {
@@ -169,15 +185,23 @@ impl UserData for Part {
                         new
                     }
                 };
-                let (mut px, mut pz) = (if mirror { -p[0] } else { p[0] }, p[2]);
-                for _ in 0..turns {
-                    (px, pz) = (-pz, px);
-                }
-                let to = [at[0] + px, at[1] + p[1], at[2] + pz];
+                let to = place_block(p);
                 if !keep || canvas.world().get(to) <= AIR {
                     canvas.world().set(to, new);
+                    if let Some(data) = part.world.data.get(&p) {
+                        canvas.world().data.insert(to, data.clone());
+                    }
                 }
             }
+            let world = canvas.world();
+            world.entities.extend(part.world.entities.iter().map(|e| Entity {
+                at: place(e.at),
+                ..e.clone()
+            }));
+            let move_all =
+                |marks: &[(Pos, String)]| -> Vec<_> { marks.iter().map(|(p, l)| (place_block(*p), l.clone())).collect() };
+            world.outputs.extend(move_all(&part.world.outputs));
+            world.watches.extend(move_all(&part.world.watches));
             Ok(())
         });
     }
@@ -195,6 +219,8 @@ pub fn run(assets: Rc<Assets>, source: &str, name: &str, folder: Option<PathBuf>
         worlds: vec![World::default()],
         palette: Palette::new(assets)?,
         log: vec![],
+        player: None,
+        actions: vec![],
     }));
     let lua = Lua::new();
     if let Err(e) = start(&lua, &canvas, source, name, folder) {
@@ -214,9 +240,19 @@ pub fn run(assets: Rc<Assets>, source: &str, name: &str, folder: Option<PathBuf>
     };
     // Closures inside the VM still hold the canvas; dropping the VM releases it.
     drop(lua);
-    let mut palette = Rc::into_inner(canvas).context("script state leaked")?.into_inner().palette;
+    let canvas = Rc::into_inner(canvas).context("script state leaked")?.into_inner();
+    let mut palette = canvas.palette;
+    // Settling a block's shape must not lose what it holds.
+    let data = std::mem::take(&mut world.data);
     connect(&mut world, &mut palette)?;
-    Ok(Build { world, palette, log })
+    world.data = data;
+    Ok(Build {
+        world,
+        palette,
+        log,
+        player: canvas.player,
+        actions: canvas.actions,
+    })
 }
 
 fn start(lua: &Lua, canvas: &Shared, source: &str, name: &str, folder: Option<PathBuf>) -> LuaResult<()> {
@@ -333,8 +369,74 @@ fn start(lua: &Lua, canvas: &Shared, source: &str, name: &str, folder: Option<Pa
         result?;
         Ok(Part {
             cells: world.cells(),
+            world,
             canvas: canvas.clone(),
         })
+    });
+    api!("contents", |_, canvas, (x, y, z, items): (f64, f64, f64, Vec<String>)| {
+        let p = cell([x, y, z])?;
+        let mut c = canvas.borrow_mut();
+        let mut list = vec![];
+        for (slot, text) in items.iter().enumerate().filter(|i| !i.1.is_empty()) {
+            let (id, count) = text.split_once(' ').unwrap_or((text, "1"));
+            let id = id.trim_start_matches("minecraft:");
+            c.palette.assets.check_item(id).map_err(fail)?;
+            let count = count
+                .trim()
+                .parse()
+                .map_err(|_| mlua::Error::runtime(format!("items look like \"bone_meal 64\", not \"{text}\"")))?;
+            list.push(compound([
+                ("Slot", Tag::Byte(slot as i8)),
+                ("id", Tag::Str(format!("minecraft:{id}"))),
+                ("count", Tag::Int(count)),
+            ]));
+        }
+        add_data(&mut c, p, vec![("Items".into(), Tag::List(list))])
+    });
+    api!("data", |_, canvas, (x, y, z, table): (f64, f64, f64, Table)| {
+        add_data(&mut canvas.borrow_mut(), cell([x, y, z])?, fields(table)?)
+    });
+    api!(
+        "entity",
+        |_, canvas, (id, x, y, z, table): (String, f64, f64, f64, Option<Table>)| {
+            cell([x, y, z])?;
+            let entity = Entity {
+                id: id.trim_start_matches("minecraft:").into(),
+                at: [x, y, z],
+                data: table.map(fields).transpose()?.unwrap_or_default(),
+            };
+            canvas.borrow_mut().world().entities.push(entity);
+            Ok(())
+        }
+    );
+    api!("output", |_, canvas, (x, y, z, label): (f64, f64, f64, Option<String>)| {
+        let p = cell([x, y, z])?;
+        let label = label.unwrap_or_else(|| format!("{} {} {}", p[0], p[1], p[2]));
+        canvas.borrow_mut().world().outputs.push((p, label));
+        Ok(())
+    });
+    api!("watch", |_, canvas, (x, y, z, label): (f64, f64, f64, Option<String>)| {
+        let p = cell([x, y, z])?;
+        let mut c = canvas.borrow_mut();
+        let id = c.world().get(p) as usize;
+        let label = label.unwrap_or_else(|| format!("{} at {} {} {}", c.palette.states[id].name, p[0], p[1], p[2]));
+        c.world().watches.push((p, label));
+        Ok(())
+    });
+    api!("player", |_, canvas, (x, y, z): (f64, f64, f64)| {
+        cell([x, y, z])?;
+        canvas.borrow_mut().player = Some([x, y, z]);
+        Ok(())
+    });
+    api!("at", |_, canvas, (tick, command): (u32, String)| {
+        let mut c = canvas.borrow_mut();
+        if c.worlds.len() > 1 {
+            return Err(mlua::Error::runtime(
+                "at() can't be used inside a part, because its command wouldn't turn with it",
+            ));
+        }
+        c.actions.push((tick, command));
+        Ok(())
     });
     api!("print", |_, canvas, values: MultiValue| {
         let line: LuaResult<Vec<_>> = values.iter().map(|v| v.to_string()).collect();
@@ -373,6 +475,54 @@ fn start(lua: &Lua, canvas: &Shared, source: &str, name: &str, folder: Option<Pa
         Ok(VmState::Continue)
     });
     lua.load(source).set_name(format!("={name}")).exec()
+}
+
+fn add_data(canvas: &mut Canvas, p: Pos, new: Vec<(String, Tag)>) -> LuaResult<()> {
+    if canvas.world().get(p) <= AIR {
+        return Err(mlua::Error::runtime(format!(
+            "there is no block at {p:?} to hold data; place it first"
+        )));
+    }
+    let data = canvas.world().data.entry(p).or_default();
+    data.retain(|(k, _)| !new.iter().any(|(n, _)| n == k));
+    data.extend(new);
+    Ok(())
+}
+
+fn fields(table: Table) -> LuaResult<Vec<(String, Tag)>> {
+    table
+        .pairs::<String, Value>()
+        .map(|pair| pair.and_then(|(k, v)| Ok((k, tag(v)?))))
+        .collect()
+}
+
+/// Turns a Lua value into NBT. The game accepts plain ints where it wants smaller numbers.
+fn tag(value: Value) -> LuaResult<Tag> {
+    Ok(match value {
+        Value::Boolean(b) => Tag::Byte(b as i8),
+        Value::Integer(i) => i32::try_from(i).map_or(Tag::Long(i), Tag::Int),
+        Value::Number(n) if n.fract() == 0.0 && n.abs() < 2e9 => Tag::Int(n as i32),
+        Value::Number(n) => Tag::Double(n),
+        Value::String(s) => Tag::Str(s.to_str()?.to_string()),
+        Value::Table(t) if t.raw_len() > 0 => {
+            let mut list: Vec<Tag> = t.sequence_values::<Value>().map(|v| tag(v?)).collect::<LuaResult<_>>()?;
+            if list.iter().any(|t| matches!(t, Tag::Double(_))) {
+                for item in &mut list {
+                    if let Tag::Int(i) = item {
+                        *item = Tag::Double(*i as f64);
+                    }
+                }
+            }
+            Tag::List(list)
+        }
+        Value::Table(t) => Tag::Compound(fields(t)?),
+        other => {
+            return Err(mlua::Error::runtime(format!(
+                "a {} can't be stored in a block or entity",
+                other.type_name()
+            )));
+        }
+    })
 }
 
 fn noise(lua: &Lua, o: Table) -> LuaResult<Function> {

@@ -130,7 +130,7 @@ fn sturdy(palette: &Palette, id: u16, towards: usize) -> bool {
 }
 
 /// Pasting a schematic doesn't trigger block updates, so do the ones that matter here:
-/// stair corners, fence, wall and pane connections, snowy grass, and upper halves.
+/// stair corners, fence, wall, pane and redstone connections, snowy grass, and upper halves.
 pub fn connect(world: &mut World, palette: &mut Palette) -> Result<()> {
     let mut cells = world.cells();
     // Walls depend on the wall above them, so work from the top down.
@@ -189,6 +189,10 @@ pub fn connect(world: &mut World, palette: &mut Palette) -> Result<()> {
                     put(SIDES[i], if joins[i] { "true" } else { "false" });
                 }
             }
+        } else if name == "redstone_wire" {
+            for (dir, link) in SIDES.iter().zip(wire_links(world, palette, p)) {
+                put(dir, link);
+            }
         } else if s.props.contains_key("snowy") {
             let snow = ["snow", "snow_block", "powder_snow"].contains(&palette.states[above as usize].name.as_str());
             s.props.insert("snowy".into(), snow.to_string());
@@ -232,4 +236,54 @@ fn stair_shape(world: &World, palette: &Palette, p: Pos, id: u16) -> &'static st
         return if f == left { "inner_left" } else { "inner_right" };
     }
     "straight"
+}
+
+/// How dust at `p` connects north, east, south and west. This decides what it powers.
+fn wire_links(world: &World, palette: &Palette, p: Pos) -> [&'static str; 4] {
+    let at = |p: Pos| world.get(p) as usize;
+    let wire = |p: Pos| palette.states[at(p)].name == "redstone_wire";
+    let solid = |p: Pos| palette.infos[at(p)].opaque;
+    let covered = solid(shift(p, [0, 1, 0]));
+    let mut links = std::array::from_fn(|dir| {
+        let next = shift(p, STEP[dir]);
+        if !covered && wire(shift(next, [0, 1, 0])) && palette.infos[at(next)].full {
+            "up"
+        } else if wire_joins(&palette.states[at(next)], dir) || !solid(next) && wire(shift(next, [0, -1, 0])) {
+            "side"
+        } else {
+            "none"
+        }
+    });
+    // Dust with one link runs straight through, and dust with none points everywhere.
+    let across = |a: &str, b: &str| a == "none" && b == "none";
+    let (no_ns, no_ew) = (across(links[0], links[2]), across(links[1], links[3]));
+    for (dir, link) in links.iter_mut().enumerate() {
+        if *link == "none" && if dir % 2 == 0 { no_ew } else { no_ns } {
+            *link = "side";
+        }
+    }
+    links
+}
+
+fn wire_joins(s: &crate::assets::BlockState, dir: usize) -> bool {
+    match s.name.as_str() {
+        "repeater" => side(s.prop("facing")) % 2 == dir % 2,
+        "observer" => s.prop("facing") == SIDES[dir],
+        "redstone_wire"
+        | "comparator"
+        | "lever"
+        | "redstone_torch"
+        | "redstone_wall_torch"
+        | "redstone_block"
+        | "target"
+        | "daylight_detector"
+        | "tripwire_hook"
+        | "detector_rail"
+        | "lectern"
+        | "trapped_chest"
+        | "jukebox"
+        | "sculk_sensor"
+        | "calibrated_sculk_sensor" => true,
+        n => n.ends_with("_button") || n.ends_with("_pressure_plate") || n.ends_with("lightning_rod"),
+    }
 }

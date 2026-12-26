@@ -1,0 +1,100 @@
+# Farms and redstone
+
+You design the farm. PandaBuild has no ready-made ones: it runs yours on a private, real Minecraft server and tells you what happened. Read the building guide too for the script basics and for making the farm look good.
+
+## How to work
+
+1. **Ask what matters.** Game version, survival-friendly or not, rough size, AFK or not, and any server settings that differ from normal: hopper speed, mob caps, simulation distance, game rules. If the user has the server's folder on this computer, use `config_from`.
+2. **Write down the mechanic** in one or two sentences: what makes the item, what triggers collection, how items travel and where they end up. If you can't, the build won't work either.
+3. **Build one module** (one slice, one cell), mark its output, and `test` it. Fix it until it works for hours without losing items.
+4. **Repeat the module** with `part`, connect storage, and test the whole farm.
+5. **Check throughput.** Compare items per hour with what the hoppers can carry.
+6. **Decorate last**, then test again. Decoration often blocks light, spawning space or redstone.
+
+Never tell the user a rate you haven't measured. Say which version and settings it was measured with.
+
+## Script functions for farms
+
+| Function | What it does |
+|---|---|
+| `contents(x, y, z, {"bone_meal 64", "bucket"})` | Fills a container, one slot after another |
+| `data(x, y, z, {…})` | Sets other block data, such as a sign's text |
+| `entity(id, x, y, z, {…})` | Adds an entity, such as `entity("villager", 2, 1, 3)` |
+| `output(x, y, z, label)` | Marks a container to count. Give both halves of a double chest the same label |
+| `watch(x, y, z, label)` | Records a block's state changes tick by tick at the start of a test |
+| `player(x, y, z)` | Where the AFK player floats. Default: just above the build |
+| `at(tick, command)` | Runs a command during a test. `~` is relative to the script's `0, 0, 0` |
+
+Redstone dust connects by itself. Set the other directions yourself: `hopper[facing=west]`, `observer[facing=south]` (`facing` is the side that watches; power leaves the opposite side), `repeater[facing=south,delay=2]` (the signal leaves on the side opposite `facing`), `piston[facing=up]`.
+
+`output`, `watch`, `contents`, `data` and `entity` work inside a `part` and turn with it. `at` and `player` only affect tests. `contents`, `data` and `entity` are exported too.
+
+## Testing
+
+`test` pastes the last build into an empty world, adds a player so crops grow and mobs spawn, and fast-forwards the game. It reports:
+
+- **Items per hour** for each output, over the whole run and over the second half. If the second half is much lower, something is filling up or getting stuck.
+- **Clogged containers** and items still inside hoppers.
+- **Items on the ground** that nothing collected.
+- **Blocks that broke** soon after pasting: torches with no support, washed-away dust, cane without water.
+- **Entities alive at the end** and where they stand. In a mob farm, one type filling the cap means it can't leave. In any other farm, the positions show which dark spots need light.
+- **Watched blocks**, tick by tick, and the reply to every timed command.
+
+Outputs are emptied about 20 times during a run, so a small chest is enough for a test. The storage the player needs is a separate question.
+
+Run at least 60 minutes for mobs and 180 for crops: growth and spawning are random, and short runs vary a lot. A test stops after two minutes of real time and reports what it reached.
+
+To check timing, place an input with `at` and `watch` the result:
+
+```lua
+at(20, "setblock ~4 ~1 ~0 redstone_block")
+at(24, "setblock ~4 ~1 ~0 air")
+watch(9, 1, 0, "output lamp")
+```
+
+### Matching the user's server
+
+Pass `settings` as a list. A name the server doesn't know is an error that lists the valid ones.
+
+| Setting | Normal value | Effect |
+|---|---|---|
+| `spigot:world-settings.default.ticks-per.hopper-transfer=8` | 8 | Ticks between hopper moves |
+| `spigot:world-settings.default.ticks-per.hopper-check=1` | 1 | How often an idle hopper looks for items |
+| `spigot:world-settings.default.hopper-amount=1` | 1 | Items per move |
+| `spigot:world-settings.default.mob-spawn-range=8` | 8 | Chunks around a player where mobs spawn |
+| `bukkit:spawn-limits.monsters=70` | 70 | Hostile mob cap |
+| `paper:hopper.cooldown-when-full=true` | true | Full hoppers check less often |
+| `server:simulation-distance=10` | 10 | Chunks around a player that run |
+| `gamerule:randomTickSpeed=3` | 3 | Growth speed. Named `random_tick_speed` since 1.21.11 |
+
+Any other key in `spigot.yml`, `bukkit.yml` or Paper's world defaults works the same way. `config_from` copies those files and the gameplay part of `server.properties` from an existing server. Plugins aren't copied, so changes made by a plugin have to be passed as settings, if a setting for them exists.
+
+### What a test can't tell you
+
+- The world is empty, so every mob spawns in the farm. In survival, caves within 128 blocks take part of the mob cap until they are lit up.
+- It runs in the overworld in a plains biome. Nether, end and biome-specific farms can't be measured.
+- The player only floats there. Farms that need someone to hit, trade or use items can't be measured.
+- Nothing is lagging. On a busy server, everything runs slower.
+
+## Numbers worth knowing
+
+These are for normal settings. Test anything that matters.
+
+- A hopper moves 2.5 items per second, 9,000 per hour. One hopper line is the limit for everything that flows through it; add lines or use water.
+- Redstone components work in steps of 2 game ticks. An observer pulses for 2 ticks, 2 ticks after the change it saw.
+- Dust carries a signal 15 blocks. A repeater restores it.
+- Water flows 7 blocks from its source, and a source every 8 blocks keeps items moving.
+- Hostile mobs need light level 0, a solid full block below and two free blocks. They spawn 24 to 128 blocks from the player, and stand still when more than 32 away.
+- A fall of 23 blocks or more kills most ordinary mobs. Endermen and witches need more.
+- Hoppers collect items through mud and soul sand, because those blocks are slightly lower than a full block.
+
+## Designing a farm worth using
+
+- **Lossless first.** Enclose crops in glass so nothing pops out of reach. Water behind glass, never open next to the collection.
+- **Trigger only on work.** Observers that fire when something has grown are quieter than a clock and cause less lag. One observer can serve a row if the harvest leaves the other plants alone.
+- **Keep updates few.** Long hopper lines, always-running clocks and hundreds of loose items make server owners ban farms. Collect with water where possible, and give the farm an off switch.
+- **Keep unwanted mobs out.** Spiders are wider than a one-block gap: a carpet in every 3x3 of floor stops them. Light or slab every other surface, inside the farm too: mobs fit between crops, and Endermen carry away dirt, mud and sand.
+- **Tileable modules.** Design the slice so copies share walls and don't trigger each other.
+- **Access.** Leave a way to reach the chests, the redstone and any part that needs refilling.
+
+`examples/farms` in the repository has two tested designs, a stacked sugar cane farm and a hostile mob tower.

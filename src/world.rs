@@ -1,3 +1,4 @@
+use crate::nbt::Tag;
 use rustc_hash::FxHashMap;
 
 /// Nothing was placed here.
@@ -7,9 +8,33 @@ pub const AIR: u16 = 1;
 
 pub type Pos = [i32; 3];
 
+type Data = Vec<(String, Tag)>;
+
 #[derive(Default, Clone)]
 pub struct World {
     chunks: FxHashMap<Pos, Box<[u16; 4096]>>,
+    /// Contents of chests, furnaces and other blocks that hold data.
+    pub data: FxHashMap<Pos, Data>,
+    pub entities: Vec<Entity>,
+    /// Containers whose items count as what the farm produces.
+    pub outputs: Vec<(Pos, String)>,
+    /// Blocks whose changes are recorded tick by tick.
+    pub watches: Vec<(Pos, String)>,
+}
+
+#[derive(Clone)]
+pub struct Entity {
+    pub id: String,
+    /// In script coordinates, where whole numbers are block centres.
+    pub at: [f64; 3],
+    pub data: Data,
+}
+
+impl Entity {
+    /// The game's own coordinates, where whole numbers are block corners.
+    pub fn corner(&self) -> [f64; 3] {
+        [self.at[0] + 0.5, self.at[1], self.at[2] + 0.5]
+    }
 }
 
 fn split(p: Pos) -> (Pos, usize) {
@@ -26,6 +51,9 @@ impl World {
     pub fn set(&mut self, p: Pos, block: u16) {
         let (chunk, index) = split(p);
         self.chunks.entry(chunk).or_insert_with(|| Box::new([UNSET; 4096]))[index] = block;
+        if !self.data.is_empty() {
+            self.data.remove(&p);
+        }
     }
 
     /// Every placed cell, including explicit air, in a stable order.

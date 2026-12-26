@@ -1,84 +1,13 @@
 //! Writes `.schem` (Sponge v2, for WorldEdit and FAWE) and `.litematic` files.
 
 use crate::blocks::Palette;
+use crate::nbt::{Tag, compound};
 use crate::script::Build;
-use crate::world::{AIR, Pos};
+use crate::world::{AIR, Entity, Pos};
 use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
-use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
-
-pub enum Tag {
-    Short(i16),
-    Int(i32),
-    Long(i64),
-    Str(String),
-    Bytes(Vec<u8>),
-    Ints(Vec<i32>),
-    Longs(Vec<i64>),
-    List(Vec<Tag>),
-    Compound(Vec<(String, Tag)>),
-}
-
-fn compound<const N: usize>(items: [(&str, Tag); N]) -> Tag {
-    Tag::Compound(items.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
-}
-
-fn write_str(out: &mut Vec<u8>, s: &str) {
-    out.extend((s.len() as u16).to_be_bytes());
-    out.extend(s.as_bytes());
-}
-
-impl Tag {
-    fn id(&self) -> u8 {
-        match self {
-            Tag::Short(_) => 2,
-            Tag::Int(_) => 3,
-            Tag::Long(_) => 4,
-            Tag::Bytes(_) => 7,
-            Tag::Str(_) => 8,
-            Tag::List(_) => 9,
-            Tag::Compound(_) => 10,
-            Tag::Ints(_) => 11,
-            Tag::Longs(_) => 12,
-        }
-    }
-
-    fn write(&self, out: &mut Vec<u8>) {
-        match self {
-            Tag::Short(v) => out.extend(v.to_be_bytes()),
-            Tag::Int(v) => out.extend(v.to_be_bytes()),
-            Tag::Long(v) => out.extend(v.to_be_bytes()),
-            Tag::Str(s) => write_str(out, s),
-            Tag::Bytes(b) => {
-                out.extend((b.len() as i32).to_be_bytes());
-                out.extend(b);
-            }
-            Tag::Ints(l) => {
-                out.extend((l.len() as i32).to_be_bytes());
-                l.iter().for_each(|v| out.extend(v.to_be_bytes()));
-            }
-            Tag::Longs(l) => {
-                out.extend((l.len() as i32).to_be_bytes());
-                l.iter().for_each(|v| out.extend(v.to_be_bytes()));
-            }
-            Tag::List(l) => {
-                out.push(l.first().map_or(0, Tag::id));
-                out.extend((l.len() as i32).to_be_bytes());
-                l.iter().for_each(|t| t.write(out));
-            }
-            Tag::Compound(items) => {
-                for (k, v) in items {
-                    out.push(v.id());
-                    write_str(out, k);
-                    v.write(out);
-                }
-                out.push(0);
-            }
-        }
-    }
-}
 
 pub fn export(build: &Build, path: &Path) -> Result<()> {
     let name = path
@@ -93,16 +22,10 @@ pub fn export(build: &Build, path: &Path) -> Result<()> {
         Some("litematic") => ("", litematic(build, min, size, &name)?),
         _ => bail!("the output file must end in .schem or .litematic"),
     };
-    let mut raw = vec![10];
-    write_str(&mut raw, root);
-    tag.write(&mut raw);
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let mut gz = flate2::write::GzEncoder::new(std::fs::File::create(path)?, flate2::Compression::default());
-    gz.write_all(&raw)?;
-    gz.finish()?;
-    Ok(())
+    tag.save(root, path)
 }
 
 /// Cells in y, z, x order as indices into a compact palette whose first entry is air.
@@ -125,6 +48,60 @@ fn pack(build: &Build, min: Pos, size: Pos) -> (Vec<u32>, Vec<u16>) {
     (cells, used)
 }
 
+/// Saves the build the way structure blocks do, for the server's `place template`.
+pub fn structure(build: &Build, path: &Path) -> Result<()> {
+    let (min, max) = build.world.bounds().context("the build is empty")?;
+    let ints = |p: Pos| Tag::List(p.map(Tag::Int).to_vec());
+    let mut index = FxHashMap::default();
+    let mut palette = vec![];
+    let mut blocks = vec![];
+    for (p, id) in build.world.cells() {
+        if id <= AIR {
+            continue;
+        }
+        let state = *index.entry(id).or_insert_with(|| {
+            palette.push(state_tag(&build.palette, id));
+            palette.len() as i32 - 1
+        });
+        let mut block = vec![
+            ("state".to_string(), Tag::Int(state)),
+            ("pos".into(), ints(std::array::from_fn(|i| p[i] - min[i]))),
+        ];
+        block.extend(build.world.data.get(&p).map(|d| ("nbt".into(), Tag::Compound(d.clone()))));
+        blocks.push(Tag::Compound(block));
+    }
+    let entities = build.world.entities.iter().map(|e| {
+        let at: [f64; 3] = std::array::from_fn(|i| e.corner()[i] - min[i] as f64);
+        let mut nbt = vec![("id".to_string(), Tag::Str(format!("minecraft:{}", e.id)))];
+        nbt.extend(e.data.clone());
+        compound([
+            ("pos", Tag::List(at.map(Tag::Double).to_vec())),
+            ("blockPos", ints(at.map(|v| v.floor() as i32))),
+            ("nbt", Tag::Compound(nbt)),
+        ])
+    });
+    compound([
+        ("DataVersion", Tag::Int(build.palette.assets.data_version)),
+        ("size", ints(std::array::from_fn(|i| max[i] - min[i] + 1))),
+        ("entities", Tag::List(entities.collect())),
+        ("palette", Tag::List(palette)),
+        ("blocks", Tag::List(blocks)),
+    ])
+    .save("", path)
+}
+
+/// The game's name for the data behind a block, which often covers several blocks.
+fn block_entity(name: &str) -> &str {
+    match name {
+        n if n.ends_with("shulker_box") => "shulker_box",
+        n if n.ends_with("copper_chest") => "copper_chest",
+        n if n.ends_with("_shelf") => "shelf",
+        "bee_nest" => "beehive",
+        "spawner" => "mob_spawner",
+        n => n,
+    }
+}
+
 fn schem(build: &Build, min: Pos, size: Pos) -> Result<Tag> {
     if size.iter().any(|&s| s > u16::MAX as i32) {
         bail!("too large for .schem");
@@ -142,6 +119,19 @@ fn schem(build: &Build, min: Pos, size: Pos) -> Result<Tag> {
         .iter()
         .enumerate()
         .map(|(i, &id)| (build.palette.states[id as usize].to_string(), Tag::Int(i as i32)));
+    let block_entities = block_data(build).map(|(p, id, data)| {
+        let mut items = vec![
+            ("Id".to_string(), Tag::Str(id)),
+            (
+                "Pos".into(),
+                Tag::Ints(std::array::from_fn::<_, 3, _>(|i| p[i] - min[i]).to_vec()),
+            ),
+        ];
+        items.extend(data);
+        Tag::Compound(items)
+    });
+    let block_entities = block_entities.collect();
+    let entities = build.world.entities.iter().map(|e| entity(e, "Id", e.corner()));
     Ok(compound([
         ("Version", Tag::Int(2)),
         ("DataVersion", Tag::Int(build.palette.assets.data_version)),
@@ -161,8 +151,26 @@ fn schem(build: &Build, min: Pos, size: Pos) -> Result<Tag> {
         ("PaletteMax", Tag::Int(used.len() as i32)),
         ("Palette", Tag::Compound(palette.collect())),
         ("BlockData", Tag::Bytes(data)),
-        ("BlockEntities", Tag::List(vec![])),
+        ("BlockEntities", Tag::List(block_entities)),
+        ("Entities", Tag::List(entities.collect())),
     ]))
+}
+
+/// Position, id and contents of every block that holds data.
+fn block_data(build: &Build) -> impl Iterator<Item = (Pos, String, Vec<(String, Tag)>)> {
+    build.world.data.iter().map(|(&p, data)| {
+        let name = &build.palette.states[build.world.get(p) as usize].name;
+        (p, format!("minecraft:{}", block_entity(name)), data.clone())
+    })
+}
+
+fn entity(e: &Entity, id_key: &str, at: [f64; 3]) -> Tag {
+    let mut items = vec![
+        (id_key.to_string(), Tag::Str(format!("minecraft:{}", e.id))),
+        ("Pos".into(), Tag::List(at.map(Tag::Double).to_vec())),
+    ];
+    items.extend(e.data.clone());
+    Tag::Compound(items)
 }
 
 fn litematic(build: &Build, min: Pos, size: Pos, name: &str) -> Result<Tag> {
@@ -171,6 +179,22 @@ fn litematic(build: &Build, min: Pos, size: Pos, name: &str) -> Result<Tag> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
     let blocks = cells.iter().filter(|&&c| c != 0).count() as i32;
     let volume = cells.len() as i32;
+    let entities = build
+        .world
+        .entities
+        .iter()
+        .map(|e| entity(e, "id", std::array::from_fn(|i| e.corner()[i] - min[i] as f64)));
+    let tiles = block_data(build).map(|(p, id, data)| {
+        let mut items = vec![("id".to_string(), Tag::Str(id))];
+        items.extend(
+            ["x", "y", "z"]
+                .into_iter()
+                .zip(0..3)
+                .map(|(k, i)| (k.into(), Tag::Int(p[i] - min[i]))),
+        );
+        items.extend(data);
+        Tag::Compound(items)
+    });
     let region = compound([
         ("Position", xyz([0; 3])),
         ("Size", xyz(size)),
@@ -179,8 +203,8 @@ fn litematic(build: &Build, min: Pos, size: Pos, name: &str) -> Result<Tag> {
             Tag::List(used.iter().map(|&id| state_tag(&build.palette, id)).collect()),
         ),
         ("BlockStates", Tag::Longs(pack_bits(&cells, used.len()))),
-        ("Entities", Tag::List(vec![])),
-        ("TileEntities", Tag::List(vec![])),
+        ("Entities", Tag::List(entities.collect())),
+        ("TileEntities", Tag::List(tiles.collect())),
         ("PendingBlockTicks", Tag::List(vec![])),
         ("PendingFluidTicks", Tag::List(vec![])),
     ]);

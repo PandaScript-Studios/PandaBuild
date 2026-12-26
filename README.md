@@ -11,7 +11,7 @@
 [![Made with Rust](https://img.shields.io/badge/made_with-Rust-b7410e)](Cargo.toml)
 [![Works over MCP](https://img.shields.io/badge/works_over-MCP-6f42c1)](https://modelcontextprotocol.io)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Gallery](#gallery) · [Paste it in game](#paste-it-in-game) · [Building guide](GUIDE.md)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Gallery](#gallery) · [Farms](#farms-and-redstone) · [Paste it in game](#paste-it-in-game) · [Building guide](GUIDE.md)
 
 </div>
 
@@ -125,6 +125,7 @@ end)
 | `blocks` | Finds blocks by name or by closest colour |
 | `build` | Runs a script and reports mistakes with suggestions, such as "Close names: oak_planks" |
 | `render` | Takes pictures from any angle, at eye height, cut open, by day, at sunset or at night |
+| `test` | Runs a farm on a private Minecraft server and measures it |
 | `export` | Writes `.schem` and `.litematic` files |
 
 Stair corners, fences, walls, glass panes and doors connect by themselves, as they do in the game. Renders use the textures from your own copy of Minecraft, with real shadows and block light.
@@ -143,6 +144,36 @@ Every picture is a PandaBuild render of [`examples/spawn`](examples/spawn).
 <td width="50%" align="center"><img src="docs/village.webp" alt="A timber house beside a stream and a mossy stone wall"><br><b>A corner of the village</b></td>
 </tr>
 </table>
+
+## Farms and redstone
+
+<img src="docs/farms.webp" alt="A four-level sugar cane farm, and a cutaway showing its canes, pistons, observers and water" width="100%">
+
+Agents can design farms too, and PandaBuild checks them by running them on a **real Minecraft server** on your computer. It pastes the farm into an empty world, adds a player, fast-forwards and reports:
+
+- items per hour at every output, and whether the rate holds up
+- clogged hoppers, items left on the ground and blocks that broke
+- redstone timing, tick by tick
+- mobs that spawned where they shouldn't, or can't get out
+
+```text
+Use PandaBuild to design a sugar cane farm for my SMP, at least 1,000 per hour.
+Our hoppers move an item every 16 ticks. Test it and show me the numbers.
+```
+
+Tests can use **your server's settings**: hopper speed, mob caps, simulation distance, game rules, or any other key in `spigot.yml`, `bukkit.yml` and Paper's world defaults. Point it at your server folder to copy them all.
+
+**Set it up:** download a [Paper](https://papermc.io/downloads/paper) jar for your version (1.21.4 or newer), then add the server to Claude Code with these settings:
+
+```bash
+claude mcp add --scope user pandabuild \
+  --env PANDABUILD_SERVER=/path/to/paper.jar --env PANDABUILD_EULA=true \
+  -- pandabuild mcp
+```
+
+`PANDABUILD_EULA=true` means you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA). Paper needs Java 21, or Java 25 for Minecraft 26; set `PANDABUILD_JAVA` if that isn't your default `java`. If you added `pandabuild` before, run `claude mcp remove pandabuild -s user` first.
+
+The test world is empty, so mob farms do better there than in a world with unlit caves nearby. Nether and end farms can't be measured yet. The [farm guide](REDSTONE.md) has the details, and [`examples/farms`](examples/farms) has this farm and a mob tower.
 
 ## Paste it in game
 
@@ -164,14 +195,14 @@ pandabuild build examples/spawn/main.luau \
 |---|---|
 | `pandabuild build <script>` | Runs a script. Add `--view` for pictures and `--export` for files |
 | `pandabuild blocks --near 7a6b5c` | Lists blocks closest to a colour |
+| `pandabuild test <script>` | Runs a farm on a test server. Add `--set` for settings, `--config-from` for your server folder |
 | `pandabuild guide` | Prints the guide that agents read |
 | `pandabuild mcp` | Starts the MCP server |
 
 ## Good to know
 
 - **Quality depends on the AI model** and how many rounds you let it take. Naming a theme, a size and a few must-haves helps a lot.
-- Signs, banners, heads and chests export without text, patterns or contents, and renders show them as plain boxes. Beds are boxes in renders too.
-- Entities such as item frames and armour stands aren't supported.
+- Renders show signs, banners, heads, chests and beds as plain boxes, and don't show entities such as item frames.
 - No Minecraft files are included in this repository.
 
 ## Contributing
@@ -182,7 +213,7 @@ Issues and pull requests are welcome. Run the full test suite with:
 cargo test --release -- --include-ignored
 ```
 
-The ignored tests need a Minecraft jar, so CI only runs the others.
+The ignored tests need a Minecraft jar, and one also needs the server settings above, so CI only runs the others.
 
 ---
 

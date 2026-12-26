@@ -1,7 +1,9 @@
 mod assets;
+mod bench;
 mod blocks;
 mod export;
 mod mcp;
+mod nbt;
 mod render;
 mod script;
 mod world;
@@ -39,6 +41,27 @@ enum Command {
         #[arg(short, long)]
         export: Vec<PathBuf>,
     },
+    /// Run a farm or redstone build on a private Minecraft server and measure it
+    Test {
+        script: PathBuf,
+        #[command(flatten)]
+        server: ServerArgs,
+        /// Copy gameplay settings from this server folder (spigot.yml, bukkit.yml, Paper world defaults, server.properties)
+        #[arg(long)]
+        config_from: Option<PathBuf>,
+        /// Change a setting, such as spigot:world-settings.default.ticks-per.hopper-transfer=8; repeatable
+        #[arg(long = "set")]
+        settings: Vec<String>,
+        /// Game time to simulate
+        #[arg(long, default_value_t = 60.0)]
+        minutes: f64,
+        /// Ticks to step through one by one, recording watched blocks (default: 200 if the script uses watch or at)
+        #[arg(long)]
+        trace: Option<u32>,
+        /// World height of the script's y = 0
+        #[arg(long, default_value_t = 64, allow_negative_numbers = true)]
+        height: i32,
+    },
     /// Search blocks by name or colour
     Blocks {
         #[arg(default_value = "")]
@@ -50,19 +73,79 @@ enum Command {
         limit: usize,
     },
     /// Print the building guide and script reference
-    Guide,
+    Guide {
+        /// Print the guide to farms, redstone and testing instead
+        #[arg(long)]
+        redstone: bool,
+    },
     /// Serve AI agents over MCP (stdio)
-    Mcp,
+    Mcp {
+        #[command(flatten)]
+        server: ServerArgs,
+    },
 }
 
+#[derive(clap::Args, Clone)]
+pub struct ServerArgs {
+    /// Minecraft server jar to test on, such as Paper
+    #[arg(long, env = "PANDABUILD_SERVER")]
+    server: Option<PathBuf>,
+    /// Java to run it with
+    #[arg(long, env = "PANDABUILD_JAVA", default_value = "java")]
+    java: String,
+    /// You accept the Minecraft EULA (https://aka.ms/MinecraftEULA)
+    #[arg(long, env = "PANDABUILD_EULA")]
+    accept_eula: bool,
+}
+
+impl ServerArgs {
+    /// `trace` falls back to a short one when the script asks for something to happen or be recorded.
+    pub fn options(&self, build: &Build, trace: Option<u32>) -> Result<bench::Options> {
+        let busy = !build.world.watches.is_empty() || !build.actions.is_empty();
+        Ok(bench::Options {
+            server: self.server.clone().context(
+                "testing needs a Minecraft server jar: download Paper from https://papermc.io/downloads and set PANDABUILD_SERVER to it",
+            )?,
+            java: self.java.clone(),
+            eula: self.accept_eula,
+            config_from: None,
+            settings: vec![],
+            minutes: 60.0,
+            trace: trace.unwrap_or(if busy { 200 } else { 0 }),
+            height: 64,
+        })
+    }
+}
+
+pub const REDSTONE_GUIDE: &str = include_str!("../REDSTONE.md");
 pub const GUIDE: &str = include_str!("../GUIDE.md");
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let load = || Assets::load(cli.jar.clone()).map(Rc::new);
     match cli.command {
-        Command::Guide => println!("{GUIDE}"),
-        Command::Mcp => mcp::serve(cli.jar)?,
+        Command::Guide { redstone } => println!("{}", if redstone { REDSTONE_GUIDE } else { GUIDE }),
+        Command::Mcp { server } => mcp::serve(cli.jar, server)?,
+        Command::Test {
+            script,
+            server,
+            config_from,
+            settings,
+            minutes,
+            trace,
+            height,
+        } => {
+            let build = script::run_file(load()?, &script)?;
+            println!("{}\n", script::summary(&build));
+            let options = bench::Options {
+                config_from,
+                settings,
+                minutes,
+                height,
+                ..server.options(&build, trace)?
+            };
+            println!("{}", bench::test(&build, &options)?);
+        }
         Command::Blocks { search, near, limit } => println!("{}", find_blocks(&*load()?, &search, near.as_deref(), limit)?),
         Command::Build {
             script,

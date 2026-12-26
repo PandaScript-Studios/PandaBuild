@@ -108,7 +108,7 @@ impl Assets {
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i)?;
             let name = entry.name()?.to_string();
-            let wanted = ["blockstates/", "models/block/", "textures/block/"];
+            let wanted = ["blockstates/", "models/block/", "textures/block/", "items/"];
             let short = name.strip_prefix("assets/minecraft/").unwrap_or(&name).to_string();
             if short == "version.json" || wanted.iter().any(|w| short.starts_with(w)) {
                 let mut data = Vec::new();
@@ -252,6 +252,14 @@ impl Assets {
             name: name.into(),
             props,
         })
+    }
+
+    /// Checks an item name. Versions before 1.21.4 don't list their items, so anything passes there.
+    pub fn check_item(&self, name: &str) -> Result<()> {
+        if self.files.contains_key("items/stick.json") && !self.files.contains_key(&format!("items/{name}.json")) {
+            bail!("unknown item \"{name}\" in Minecraft {}", self.version);
+        }
+        Ok(())
     }
 
     fn similar(&self, name: &str) -> Vec<String> {
@@ -769,6 +777,7 @@ fn default_value(name: &str, prop: &str, values: &BTreeSet<String>) -> Option<St
         "type" => &["bottom", "single", "normal"],
         "part" => &["foot"],
         "hinge" => &["left"],
+        "facing" if name == "hopper" => &["down"],
         "facing" => &["north"],
         "thickness" => &["tip"],
         "vertical_direction" => &["up"],

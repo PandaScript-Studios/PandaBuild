@@ -5,6 +5,7 @@ use crate::assets::Assets;
 use crate::render::{Scene, View, full_fluids};
 use crate::script::{self, Build};
 use crate::world::{AIR, World};
+use crate::{ServerArgs, bench, export, nbt};
 use std::rc::Rc;
 
 fn run(source: &str) -> anyhow::Result<Build> {
@@ -194,4 +195,72 @@ fn every_block_in_the_game_loads() {
         }
     }
     assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn dust_connects_to_what_it_powers() {
+    let b = build(
+        "fill(-2, 0, -2, 2, 0, 2, 'stone')
+        set(0, 1, 0, 'redstone_wire') set(1, 1, 0, 'redstone_wire')
+        set(0, 1, -1, 'repeater[facing=north]') set(0, 1, 1, 'repeater[facing=east]')",
+    );
+    let sides = ["east", "west", "north", "south"].map(|side| prop(&b, [0, 1, 0], side));
+    assert_eq!(sides, ["side", "none", "side", "none"]);
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn farm_data_turns_with_its_part_and_is_exported() {
+    let b = build(
+        "local p = part(function()
+            set(2, 0, 0, 'chest') contents(2, 0, 0, { 'bone_meal 64', 'bucket' }) output(2, 0, 0, 'store')
+            entity('cow', 1, 0, 0)
+        end)
+        p:paste(10, 0, 0, { turn = 1 })",
+    );
+    let (at, label) = &b.world.outputs[0];
+    assert_eq!(label, "store");
+    assert_eq!(b.palette.states[b.world.get(*at) as usize].name, "chest");
+    let file = std::env::temp_dir().join(format!("pandabuild-{}.nbt", std::process::id()));
+    export::structure(&b, &file).unwrap();
+    let saved = nbt::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    let chest = saved["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| !b["nbt"].is_null())
+        .unwrap();
+    assert_eq!(chest["nbt"]["Items"][0]["id"], "minecraft:bone_meal");
+    assert_eq!(chest["nbt"]["Items"][0]["count"], 64);
+    assert_eq!(chest["nbt"]["Items"][1]["count"], 1);
+    assert_eq!(saved["entities"][0]["nbt"]["id"], "minecraft:cow");
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar and a server"]
+fn a_real_server_measures_hoppers_with_custom_settings() {
+    let b = build(
+        "local full = {} for i = 1, 27 do full[i] = 'cobblestone 64' end
+        set(0, 2, 0, 'chest') contents(0, 2, 0, full)
+        set(0, 1, 0, 'hopper') set(0, 0, 0, 'barrel') output(0, 0, 0, 'sink')
+        set(5, 1, 0, 'torch')",
+    );
+    let env = |key| std::env::var(key).ok();
+    let args = ServerArgs {
+        server: env("PANDABUILD_SERVER").map(Into::into),
+        java: env("PANDABUILD_JAVA").unwrap_or("java".into()),
+        accept_eula: env("PANDABUILD_EULA").as_deref() == Some("true"),
+    };
+    let mut options = args.options(&b, None).unwrap();
+    options.minutes = 4.0;
+    options.settings = vec!["spigot:world-settings.default.ticks-per.hopper-transfer=16".into()];
+    let report = bench::test(&b, &options).unwrap();
+    assert!(report.contains("sink: cobblestone 4500/h over the second half"), "{report}");
+    assert!(report.contains("torch x1: (5 1 0)"), "{report}");
+
+    options.settings = vec!["spigot:world-settings.default.ticks-per.hopper-speed=16".into()];
+    let error = format!("{:#}", bench::test(&b, &options).err().unwrap());
+    assert!(error.contains("hopper-transfer"), "{error}");
 }

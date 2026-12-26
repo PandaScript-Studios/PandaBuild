@@ -2,7 +2,7 @@
 
 use crate::assets::Assets;
 use crate::script::{self, Build};
-use crate::{GUIDE, export, find_blocks, render, render_views};
+use crate::{GUIDE, REDSTONE_GUIDE, ServerArgs, bench, export, find_blocks, render, render_views};
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use serde_json::{Value, json};
@@ -14,13 +14,15 @@ const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11
 
 struct Server {
     jar: Option<PathBuf>,
+    test_server: ServerArgs,
     assets: Option<Rc<Assets>>,
     build: Option<Build>,
 }
 
-pub fn serve(jar: Option<PathBuf>) -> Result<()> {
+pub fn serve(jar: Option<PathBuf>, test_server: ServerArgs) -> Result<()> {
     let mut server = Server {
         jar,
+        test_server,
         assets: None,
         build: None,
     };
@@ -54,7 +56,7 @@ impl Server {
                     "protocolVersion": if PROTOCOLS.contains(&asked) { asked } else { PROTOCOLS[0] },
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "pandabuild", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "Design Minecraft builds by writing Luau scripts, look at the renders, fix what is weak, then export. Call guide before the first build.",
+                    "instructions": "Design Minecraft builds by writing Luau scripts, look at the renders, fix what is weak, then export. Call guide before the first build, and guide with topic redstone before a farm or redstone build, which you then check with test.",
                 })
             }
             "ping" => json!({}),
@@ -89,7 +91,13 @@ impl Server {
                 .collect()
         };
         match tool {
-            "guide" => Ok(vec![text(GUIDE.into())]),
+            "guide" => Ok(vec![text(
+                match args["topic"].as_str() {
+                    Some("redstone") => REDSTONE_GUIDE,
+                    _ => GUIDE,
+                }
+                .into(),
+            )]),
             "blocks" => {
                 let limit = args["limit"].as_u64().unwrap_or(40) as usize;
                 let found = find_blocks(
@@ -113,6 +121,18 @@ impl Server {
                 Ok(content)
             }
             "render" => images(self.build.as_ref().context("run build first")?, &strings("views")),
+            "test" => {
+                let build = self.build.as_ref().context("run build first")?;
+                let defaults = self.test_server.options(build, args["trace"].as_u64().map(|t| t as u32))?;
+                let options = bench::Options {
+                    config_from: args["config_from"].as_str().map(PathBuf::from),
+                    settings: strings("settings"),
+                    minutes: args["minutes"].as_f64().unwrap_or(defaults.minutes),
+                    height: args["height"].as_i64().map_or(defaults.height, |h| h as i32),
+                    ..defaults
+                };
+                Ok(vec![text(bench::test(build, &options)?)])
+            }
             "export" => {
                 let build = self.build.as_ref().context("run build first")?;
                 let paths = strings("paths");
@@ -153,8 +173,10 @@ fn tools() -> Value {
     json!([
         {
             "name": "guide",
-            "description": "How to design a professional looking build, and the full script reference. Read this before writing a script.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "description": "How to design a professional looking build, and the full script reference. Read this before writing a script. For farms and redstone, read the redstone topic too.",
+            "inputSchema": {"type": "object", "properties": {
+                "topic": {"type": "string", "enum": ["building", "redstone"], "description": "Default building"},
+            }},
         },
         {
             "name": "blocks",
@@ -178,6 +200,17 @@ fn tools() -> Value {
             "name": "render",
             "description": "Look at the last build from other angles without running it again.",
             "inputSchema": {"type": "object", "properties": {"views": views}, "required": ["views"]},
+        },
+        {
+            "name": "test",
+            "description": "Run the last build on a private, real Minecraft server and report what it does: items per hour at each output, clogged containers, items left on the ground, blocks that broke, and tick-by-tick changes of watched blocks. Use it on every farm and redstone build. Takes about a minute.",
+            "inputSchema": {"type": "object", "properties": {
+                "minutes": {"type": "number", "description": "Game time to simulate, default 60"},
+                "settings": {"type": "array", "items": {"type": "string"}, "description": "Server settings to match the user's server, as file:path=value, such as spigot:world-settings.default.ticks-per.hopper-transfer=8, spigot:world-settings.default.hopper-amount=1, paper:..., bukkit:spawn-limits.monsters=70, server:simulation-distance=10 or gamerule:randomTickSpeed=3 (gamerule:random_tick_speed=3 since 1.21.11)"},
+                "config_from": {"type": "string", "description": "Folder of the user's own server, to copy its gameplay settings from"},
+                "trace": {"type": "integer", "description": "Ticks to step through one by one while recording watched blocks. Default 200 if the script uses watch or at, else 0"},
+                "height": {"type": "integer", "description": "World height of the script's y = 0, default 64. Mob farms are faster lower down"},
+            }},
         },
         {
             "name": "export",
