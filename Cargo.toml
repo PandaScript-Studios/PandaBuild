@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.89"
 description = "Lets AI agents design, see and export Minecraft builds"
 license = "MIT"
-repository = "https://github.com/jackh54/PandaBuild"
+repository = "https://github.com/PandaScript-Studios/PandaBuild"
 keywords = ["minecraft", "mcp", "litematica", "schematic", "ai"]
 
 [dependencies]
