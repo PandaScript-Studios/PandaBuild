@@ -204,6 +204,17 @@ impl Assets {
     }
 
     /// Parses `name[prop=value]`, checks it against the game and fills in defaults.
+    /// A block as the game saved it, including properties that don't change how it looks.
+    pub fn parse_saved(&self, text: &str) -> Result<BlockState> {
+        let (name, props) = text.split_once('[').unwrap_or((text, ""));
+        let mut state = self.parse(name)?;
+        for pair in props.trim_end_matches(']').split(',').filter(|p| !p.is_empty()) {
+            let (k, v) = pair.split_once('=').with_context(|| format!("damaged block \"{text}\""))?;
+            state.props.insert(k.into(), v.into());
+        }
+        Ok(state)
+    }
+
     pub fn parse(&self, text: &str) -> Result<BlockState> {
         let text = text.trim();
         let text = text.strip_prefix("minecraft:").unwrap_or(text);

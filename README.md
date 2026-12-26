@@ -163,6 +163,8 @@ Our hoppers move an item every 16 ticks. Test it and show me the numbers.
 
 Tests can use **your server's settings**: hopper speed, mob caps, simulation distance, game rules, or any other key in `spigot.yml`, `bukkit.yml` and Paper's world defaults. Point it at your server folder to copy them all.
 
+Already have a farm as a `.schem`? Agents can load it, test it on your settings and use it as a starting point.
+
 **Set it up:** download a [Paper](https://papermc.io/downloads/paper) jar for your version (1.21.4 or newer), then add the server to Claude Code with these settings:
 
 ```bash

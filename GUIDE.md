@@ -44,7 +44,7 @@ Always check these views before you call it finished: the whole build from two o
 
 Scripts are Luau. `y` is up, `x` is east, `z` is south; `-z` is north. Whole numbers are block centres and other positions are rounded. Player arrival at `0, y, 0` is a good convention, because WorldEdit pastes relative to `0, 0, 0`.
 
-Split a large build into files and load them with `include("village.luau")`, which returns whatever the file returns. Files must be next to the main script. Functions and tables you want in several files must be global.
+Split a large build into files and load them with `include("village.luau")`, which returns whatever the file returns. Files must be next to the main script. Functions and tables you want in several files must be global. `schematic("tower.schem")` loads a WorldEdit schematic from the same folder as a part you can paste.
 
 ### Blocks
 

@@ -264,3 +264,22 @@ fn a_real_server_measures_hoppers_with_custom_settings() {
     let error = format!("{:#}", bench::test(&b, &options).err().unwrap());
     assert!(error.contains("hopper-transfer"), "{error}");
 }
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn an_exported_schematic_loads_back_the_same() {
+    let farm = "fill(-1, 0, -1, 1, 0, 1, 'stone') set(0, 1, 0, 'barrel[facing=up]')
+        contents(0, 1, 0, { 'bone_meal 64' }) entity('cow', 1, 1, 0)";
+    let folder = std::env::temp_dir().join(format!("pandabuild-import-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    export::export(&build(farm), &folder.join("farm.schem")).unwrap();
+    let script = folder.join("load.luau");
+    std::fs::write(&script, "schematic('farm.schem'):paste(5, 0, 5)").unwrap();
+    let assets = Rc::new(Assets::load(std::env::var_os("PANDABUILD_JAR").map(Into::into)).unwrap());
+    let b = script::run_file(assets, &script).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(state(&b, [6, 1, 6]), "minecraft:barrel[facing=up,open=false]");
+    assert_eq!(b.world.cells().len(), 10);
+    assert!(b.world.data.contains_key(&[6, 1, 6]));
+    assert_eq!(b.world.entities[0].at, [7.0, 1.0, 6.0]);
+}

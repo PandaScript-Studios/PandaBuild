@@ -45,6 +45,11 @@ impl Palette {
         Ok(id)
     }
 
+    pub fn saved_id(&mut self, text: &str) -> Result<u16> {
+        let state = self.assets.parse_saved(text)?;
+        self.state_id(state)
+    }
+
     pub fn state_id(&mut self, state: BlockState) -> Result<u16> {
         match self.ids.get(&state.to_string()) {
             Some(&id) => Ok(id),

@@ -2,6 +2,7 @@ mod assets;
 mod bench;
 mod blocks;
 mod export;
+mod import;
 mod mcp;
 mod nbt;
 mod render;

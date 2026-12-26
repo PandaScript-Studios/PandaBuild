@@ -23,11 +23,26 @@ Never tell the user a rate you haven't measured. Say which version and settings 
 | `output(x, y, z, label)` | Marks a container to count. Give both halves of a double chest the same label |
 | `watch(x, y, z, label)` | Records a block's state changes tick by tick at the start of a test |
 | `player(x, y, z)` | Where the AFK player floats. Default: just above the build |
+| `schematic("farm.schem")` | Loads a WorldEdit schematic from the script's folder as a part, contents included. Its lowest corner is `0, 0, 0` |
 | `at(tick, command)` | Runs a command during a test. `~` is relative to the script's `0, 0, 0` |
 
 Redstone dust connects by itself. Set the other directions yourself: `hopper[facing=west]`, `observer[facing=south]` (`facing` is the side that watches; power leaves the opposite side), `repeater[facing=south,delay=2]` (the signal leaves on the side opposite `facing`), `piston[facing=up]`.
 
 `output`, `watch`, `contents`, `data` and `entity` work inside a `part` and turn with it. `at` and `player` only affect tests. `contents`, `data` and `entity` are exported too.
+
+### Starting from an existing farm
+
+If the user has a farm they like as a `.schem`, study it before designing your own. Load it with `schematic`, find its switch and exits by reading blocks with `get`, and test it with the user's settings:
+
+```lua
+schematic("farm.schem"):paste(0, 0, 0)
+output(4, 1, 9, "storage")
+at(40, "setblock ~23 ~1 ~18 lever[face=floor,facing=north,powered=true]")
+```
+
+Then work out why it is built that way and design for the user's needs. Don't pass off someone else's farm as new, and ask before publishing one.
+
+If it ends in an open water stream, add a collector to measure it. A stream can carry far more than one hopper, so give it enough hoppers that the farm is the limit, not the collector. Water added next to it doesn't start flowing by itself: set each block's `level`, such as `water[level=1]`.
 
 ## Testing
 

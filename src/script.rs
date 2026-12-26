@@ -448,19 +448,22 @@ fn start(lua: &Lua, canvas: &Shared, source: &str, name: &str, folder: Option<Pa
         lua.create_function(|_, (x, y, z, seed): (f64, f64, f64, Option<u32>)| Ok(hash(cell([x, y, z])?, seed.unwrap_or(0))))?,
     )?;
     g.set("noise", lua.create_function(noise)?)?;
+    let beside = folder.clone();
+    api!("schematic", |_, canvas, file: String| {
+        let path = nearby(&beside, &file)?;
+        let world = crate::import::schem(&path, &mut canvas.borrow_mut().palette)
+            .map_err(|e| mlua::Error::runtime(format!("{file}: {e:#}")))?;
+        Ok(Part {
+            cells: world.cells(),
+            world,
+            canvas: canvas.clone(),
+        })
+    });
     g.set(
         "include",
         lua.create_function(move |lua, file: String| {
-            let folder = folder
-                .as_ref()
-                .ok_or_else(|| mlua::Error::runtime("include needs the script to be a file"))?;
-            if Path::new(&file)
-                .components()
-                .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
-            {
-                return Err(mlua::Error::runtime("include only reads files next to the script"));
-            }
-            let source = std::fs::read_to_string(folder.join(&file)).map_err(|e| mlua::Error::runtime(format!("{file}: {e}")))?;
+            let path = nearby(&folder, &file)?;
+            let source = std::fs::read_to_string(path).map_err(|e| mlua::Error::runtime(format!("{file}: {e}")))?;
             lua.load(source).set_name(format!("={file}")).eval::<Value>()
         })?,
     )?;
@@ -487,6 +490,20 @@ fn add_data(canvas: &mut Canvas, p: Pos, new: Vec<(String, Tag)>) -> LuaResult<(
     data.retain(|(k, _)| !new.iter().any(|(n, _)| n == k));
     data.extend(new);
     Ok(())
+}
+
+/// Scripts can only read files from their own folder.
+fn nearby(folder: &Option<PathBuf>, file: &str) -> LuaResult<PathBuf> {
+    let folder = folder
+        .as_ref()
+        .ok_or_else(|| mlua::Error::runtime("reading a file needs the script to be a file too"))?;
+    if Path::new(file)
+        .components()
+        .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(mlua::Error::runtime("only files next to the script can be read"));
+    }
+    Ok(folder.join(file))
 }
 
 fn fields(table: Table) -> LuaResult<Vec<(String, Tag)>> {
