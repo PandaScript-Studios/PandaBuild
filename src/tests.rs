@@ -1,0 +1,197 @@
+//! Tests that run scripts need a Minecraft client jar, which can't be shipped, so CI skips them.
+//! Run everything with `cargo test --release -- --include-ignored`.
+
+use crate::assets::Assets;
+use crate::render::{Scene, View, full_fluids};
+use crate::script::{self, Build};
+use crate::world::{AIR, World};
+use std::rc::Rc;
+
+fn run(source: &str) -> anyhow::Result<Build> {
+    let jar = std::env::var_os("PANDABUILD_JAR").map(Into::into);
+    script::run(Rc::new(Assets::load(jar)?), source, "test", None)
+}
+
+fn build(source: &str) -> Build {
+    run(source).unwrap()
+}
+
+fn error(source: &str) -> String {
+    run(source).err().expect("the script should fail").to_string()
+}
+
+fn state(b: &Build, p: [i32; 3]) -> String {
+    b.palette.states[b.world.get(p) as usize].to_string()
+}
+
+fn prop(b: &Build, p: [i32; 3], key: &str) -> String {
+    b.palette.states[b.world.get(p) as usize].prop(key).to_string()
+}
+
+#[test]
+fn world_keeps_negative_positions_and_ignores_air_in_bounds() {
+    let mut w = World::default();
+    w.set([-17, -1, 33], 5);
+    w.set([100, 0, 0], AIR);
+    assert_eq!(w.get([-17, -1, 33]), 5);
+    assert_eq!(w.cells(), vec![([-17, -1, 33], 5), ([100, 0, 0], AIR)]);
+    assert_eq!(w.bounds(), Some(([-17, -1, 33], [-17, -1, 33])));
+}
+
+#[test]
+fn views_reject_typos() {
+    assert!(View::parse("yaw=90 pitch=10 cut=y<70 time=night").is_ok());
+    assert!(View::parse("jaw=90").is_err());
+    assert!(View::parse("from=0,0,0").is_err());
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn stairs_form_corners() {
+    let b = build(
+        "for i = -2, 2 do
+            set(i, 0, -2, 'oak_stairs[facing=south]') set(i, 0, 2, 'oak_stairs[facing=north]')
+        end
+        for i = -1, 1 do
+            set(-2, 0, i, 'oak_stairs[facing=east]') set(2, 0, i, 'oak_stairs[facing=west]')
+        end",
+    );
+    assert_eq!(prop(&b, [0, 0, -2], "shape"), "straight");
+    assert_eq!(prop(&b, [-2, 0, -2], "shape"), "outer_left");
+    assert_eq!(prop(&b, [2, 0, -2], "shape"), "outer_right");
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn fences_and_walls_connect() {
+    let b = build(
+        "fill(0, 0, 0, 2, 0, 0, 'oak_fence') set(3, 0, 0, 'stone')
+        fill(0, 0, 5, 4, 0, 5, 'cobblestone_wall') set(2, 1, 5, 'cobblestone_wall')",
+    );
+    assert_eq!(prop(&b, [0, 0, 0], "east"), "true");
+    assert_eq!(prop(&b, [0, 0, 0], "west"), "false");
+    assert_eq!(prop(&b, [2, 0, 0], "east"), "true");
+    assert_eq!(prop(&b, [1, 0, 5], "up"), "false");
+    assert_eq!(prop(&b, [2, 0, 5], "up"), "true");
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn doors_get_their_upper_half() {
+    let b = build("set(0, 0, 0, 'oak_door[facing=east]')");
+    assert_eq!(prop(&b, [0, 1, 0], "half"), "upper");
+    assert_eq!(prop(&b, [0, 1, 0], "facing"), "east");
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn parts_turn_mirror_and_carve() {
+    let b = build(
+        "fill(-20, 0, -20, 20, 0, 20, 'dirt')
+        local p = part(function()
+            set(2, 0, 0, 'furnace[facing=east]') set(1, 0, 0, 'air') set(3, 0, 0, 'oak_log[axis=x]')
+        end)
+        p:paste(0, 0, 0, { turn = 1 })
+        p:paste(0, 0, 0, { mirror = true })",
+    );
+    assert_eq!(prop(&b, [0, 0, 2], "facing"), "south");
+    assert_eq!(prop(&b, [0, 0, 3], "axis"), "z");
+    assert_eq!(b.world.get([0, 0, 1]), AIR);
+    assert_eq!(prop(&b, [-2, 0, 0], "facing"), "west");
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn mistakes_come_back_as_useful_errors() {
+    assert!(error("set(0, 0, 0, 'stone_brick')").contains("stone_bricks"));
+    assert!(error("set(0, 0, 0, 'oak_stairs[facing=up]')").contains("north"));
+    assert!(error("local x = nil + 1").contains("test:1"));
+    assert!(error("set(1e9, 0, 0, 'stone')").contains("outside"));
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn scripts_cannot_reach_other_files() {
+    let folder = std::env::temp_dir();
+    let assets = Rc::new(Assets::load(std::env::var_os("PANDABUILD_JAR").map(Into::into)).unwrap());
+    for path in ["../secret.luau", "/etc/hosts"] {
+        let source = format!("include('{path}')");
+        let e = script::run(assets.clone(), &source, "test", Some(folder.clone()))
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("next to the script"));
+    }
+    assert!(error("io.open('x')").contains("nil"));
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn leaves_are_exported_so_they_do_not_decay() {
+    assert!(state(&build("set(0, 0, 0, 'oak_leaves')"), [0, 0, 0]).contains("persistent=true"));
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn rays_grazing_the_edge_of_the_grid_still_hit() {
+    let b = build("fill(-20, 0, -20, 20, 0, 20, 'stone') set(0, 9, 0, 'stone')");
+    let fluids = full_fluids(&b).unwrap();
+    let textures = b.palette.assets.textures();
+    let scene = Scene::new(&b, &fluids, &textures).unwrap();
+    // Enter at the top of the grid (y 14) right where a brick boundary (z 24 of 45) is crossed.
+    let clip = [[0.0, 45.0], [0.0, 14.0], [0.0, 45.0]];
+    let mut missed = 0;
+    for i in 0..20_000 {
+        let nudge = (i - 10_000) as f32 * 1e-8;
+        let (o, target) = ([20.5, 214.0, 149.0], [20.5, 14.0, 24.0 + nudge]);
+        let d = crate::assets::norm(crate::assets::sub(target, o));
+        let mut hit = false;
+        scene.march(o, d, &clip, |_, _, _, _, _| {
+            hit = true;
+            false
+        });
+        missed += !hit as u32;
+    }
+    assert_eq!(missed, 0);
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn skipping_empty_space_does_not_change_the_picture() {
+    let b = build(
+        "fill(-70, 30, -63, 69, 30, 62, 'stone') set(0, 0, 0, 'stone') set(0, 112, 0, 'stone') fill(5, 31, 5, 9, 50, 9, 'oak_leaves')",
+    );
+    let fluids = full_fluids(&b).unwrap();
+    let textures = b.palette.assets.textures();
+    let mut scene = Scene::new(&b, &fluids, &textures).unwrap();
+    for view in [
+        "yaw=0 pitch=50 zoom=1.6 at=0,32,0 size=480x300",
+        "yaw=33 pitch=20 size=320x200",
+        "yaw=200 pitch=-30 size=320x200",
+    ] {
+        let view = View::parse(view).unwrap();
+        scene.index_bricks();
+        let fast = scene.render(&view);
+        scene.bricks.fill(true);
+        let slow = scene.render(&view);
+        let differing = fast
+            .pixels()
+            .zip(slow.pixels())
+            .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 4))
+            .count();
+        // A ray that passes exactly through a block edge may settle on either neighbour.
+        assert!(differing <= 2, "{differing} pixels differ in {view:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn every_block_in_the_game_loads() {
+    let assets = Assets::load(std::env::var_os("PANDABUILD_JAR").map(Into::into)).unwrap();
+    let mut broken = vec![];
+    for name in assets.block_names() {
+        if let Err(e) = assets.parse(&name).and_then(|s| assets.info(&s)) {
+            broken.push(format!("{name}: {e:#}"));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
