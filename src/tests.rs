@@ -240,7 +240,7 @@ fn farm_data_turns_with_its_part_and_is_exported() {
 
 #[test]
 #[ignore = "needs a Minecraft jar and a server"]
-fn a_real_server_measures_hoppers_with_custom_settings() {
+fn a_real_server_measures_hoppers_and_fortress_spawns() {
     let b = build(
         "local full = {} for i = 1, 27 do full[i] = 'cobblestone 64' end
         set(0, 2, 0, 'chest') contents(0, 2, 0, full)
@@ -259,6 +259,17 @@ fn a_real_server_measures_hoppers_with_custom_settings() {
     let report = bench::test(&b, &options).unwrap();
     assert!(report.contains("sink: cobblestone 4500/h over the second half"), "{report}");
     assert!(report.contains("torch x1: (5 1 0)"), "{report}");
+
+    let b = build(
+        "biome('nether_wastes', 'fortress') player(0, 30, 0)
+        fill(-9, 0, -9, 9, 0, 9, 'nether_bricks') fill(-9, 1, -9, 9, 3, 9, 'stone') fill(-8, 1, -8, 8, 3, 8, 'air')
+        every(20, 'execute as @e[type=wither_skeleton] run damage @s 99 minecraft:player_attack by @p')",
+    );
+    options.settings = vec![];
+    let report = bench::test(&b, &options).unwrap();
+    assert!(report.contains("coal"), "{report}");
+    assert!(report.contains("Blaze"), "{report}");
+    assert!(report.contains("Experience: "), "{report}");
 
     options.settings = vec!["spigot:world-settings.default.ticks-per.hopper-speed=16".into()];
     let error = format!("{:#}", bench::test(&b, &options).err().unwrap());

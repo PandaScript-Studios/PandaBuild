@@ -410,10 +410,16 @@ fn start(lua: &Lua, canvas: &Shared, source: &str, name: &str, folder: Option<Pa
         "entity",
         |_, canvas, (id, x, y, z, table): (String, f64, f64, f64, Option<Table>)| {
             cell([x, y, z])?;
+            let data = table.map(fields).transpose()?.unwrap_or_default();
+            if data.iter().any(|(key, _)| key == "Passengers") {
+                return Err(mlua::Error::runtime(
+                    "a pasted entity loses its Passengers. In a test, use at(0, \"summon ...\") instead",
+                ));
+            }
             let entity = Entity {
                 id: id.trim_start_matches("minecraft:").into(),
                 at: [x, y, z],
-                data: table.map(fields).transpose()?.unwrap_or_default(),
+                data,
             };
             canvas.borrow_mut().world().entities.push(entity);
             Ok(())

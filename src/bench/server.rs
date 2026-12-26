@@ -392,9 +392,14 @@ fn surroundings(folder: &Path, biome: &str, structure: Option<&str>, data: &Path
         fs::create_dir_all(data.join("dimension_type"))?;
         fs::write(data.join(format!("dimension_type/{dimension}.json")), kind.to_string())?;
     }
+    // Mobs pick a height up to the highest block, which in the nether is the bedrock roof.
+    let layers = match dimension {
+        "the_nether" => json!([{"block": "minecraft:air", "height": 127}, {"block": "minecraft:bedrock", "height": 1}]),
+        _ => json!([]),
+    };
     let world = json!({
         "type": format!("minecraft:{dimension}"),
-        "generator": {"type": "minecraft:flat", "settings": {"layers": [], "biome": id}},
+        "generator": {"type": "minecraft:flat", "settings": {"layers": layers, "biome": id}},
     });
     fs::create_dir_all(data.join("dimension"))?;
     fs::write(data.join("dimension/overworld.json"), world.to_string())?;

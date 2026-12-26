@@ -44,19 +44,27 @@ These are averages for plants harvested as soon as they are ready. Harvesting le
 
 **Bone meal** makes growth depend on dispensers instead of time. It does nothing for sugar cane, cactus or nether wart in Java Edition. A composter gives 1 bone meal per 7 filled layers, and the first item always counts, so one costs `1 + 6 / chance` items: about 21 at 30% (seeds, kelp, saplings), 13 at 50% (cane, melon slices), 10 at 65% (wheat, carrots), 8 at 85% and 7 at 100%. Check that a farm which feeds itself makes more than it uses.
 
+**Kelp and the vines** stop growing at age 25, which the top block keeps count of. Cutting restarts the count at a random age, so now and then a plant stops early. Don't wait on a single plant: let any plant in a group trigger the harvest for all, or cut on a timer.
+
 ## Mob farms
 
-**Cap.** Paper counts mobs per player: up to 70 monsters around each one at normal settings. When the cap is full, nothing spawns. Output therefore depends mostly on how fast mobs die, so move them out within seconds.
+**Spawn rate**, if mobs are removed as soon as they appear and the floor is dark:
+
+`mobs per hour = floor blocks × 281 ÷ (blocks from the world's bottom to the highest block in the column + 1) × mobs per attempt`
+
+The bottom is y -64 in the overworld and 0 in the nether, where the bedrock roof makes the divisor about 129 at any height. Mobs per attempt measured 3.6 in a plains biome and 9.4 with a fortress's spawns, because its groups are bigger. Multiply by the mob's share from `facts`. A real farm gets less, because mobs take time to leave: take this as the ceiling, and expect the time mobs spend walking to decide the rest.
+
+**Cap.** Paper counts mobs per player: up to 70 monsters around each one at normal settings. When the cap is full, nothing spawns. Output therefore depends mostly on how fast mobs die, so move them out within seconds. A bigger floor can do worse than a small one if mobs walk further to leave it.
 
 **Place.** Mobs spawn 24 to 128 blocks from the player, vanish at once beyond 128, and vanish slowly beyond 32. Servers often shrink the range with `mob-spawn-range`. Put the AFK spot where the farm is the only spawnable area in range.
 
 **Height.** Each attempt picks a random height between the bottom of the world and the highest block in that column. The lower the farm and the less above it, the more attempts hit. Try `height` in a test.
 
-**Surface.** Monsters need a full block, light level 0 (up to 7 or 11 for some nether mobs), and room for their size. They don't spawn on glass, leaves, bottom slabs, carpet or rails. Groups spread several blocks sideways on the same level, so wide floors beat narrow ones.
+**Surface.** Monsters need a full block, light level 0 (up to 7 or 11 for some nether mobs), and room for their size: wither skeletons need 3 full blocks, most others 2. With half a block less they may spawn and then get stuck. They don't spawn on glass, leaves, bottom slabs, carpet or rails. Groups spread several blocks sideways on the same level, so wide floors beat narrow ones.
 
 **Which mobs.** `facts` lists each biome's and structure's odds. To favour one mob, block the others: ceilings 2 blocks high stop endermen and wither skeletons, carpet in every 3x3 stops spiders, and trapdoors under the ceiling leave room only for creepers.
 
-**Moving them.** Water pushes most mobs, but not endermen, and doesn't work in the nether. Mobs walk off edges if an open trapdoor there makes them think it's floor. Bait also works: iron golems and villagers for zombies, an endermite in a minecart for endermen, turtle eggs for zombies, and cats scare creepers.
+**Moving them.** Water pushes most mobs, but not endermen, and doesn't work in the nether. Mobs walk off edges if an open trapdoor there makes them think it's floor. Bait also works: iron golems and villagers for zombies, an endermite in a minecart for endermen, turtle eggs for zombies, and cats scare creepers. Mobs hit back, so protect the bait: skeletons, blazes and wither skeletons can kill an iron golem in minutes.
 
 **Killing them.** A fall does `blocks − 3` damage. Check health first:
 
@@ -70,7 +78,7 @@ These are averages for plants harvested as soon as they are ready. Harvesting le
 
 One block less leaves them on one health point, for a player to finish. Slimes above the smallest size split when killed. Blazes, chickens, iron golems and magma cubes take no fall damage. Magma blocks, campfires, lava, drowning and suffocation work without a player.
 
-**Player kills** decide two things: experience and rare drops. `facts` marks drops that need a player's kill. Looting works from the weapon the player holds.
+**Player kills** decide two things: experience and rare drops. `facts` marks drops that need a player's kill. Looting works from the weapon the player holds. In survival a player reaches 3 blocks, a netherite sword does 8 damage and a diamond sword 7, and a full swing takes 13 ticks.
 
 `items per hour = kills per hour × drop`. Kills per hour is the number to test, because it depends on the shape of the farm.
 
@@ -109,11 +117,15 @@ One block less leaves them on one health point, for a player to finish. Slimes a
 
 **Fuel**, in items smelted: lava bucket 100, coal block 80, dried kelp block 20, blaze rod 12, coal or charcoal 8, wood 1.5, bamboo 0.25. Share items evenly over furnaces: `furnaces = items per hour ÷ 360`, rounded up.
 
-**Item sorter.** A hopper under the stream, pointing into a comparator's hopper, holds 41 of the item plus 4 named fillers. At 45 items the comparator's signal reaches 2 through dust and unlocks the hopper below. Unlike neighbours must not share power. Test with a stream that holds other items too.
+A lit furnace keeps burning its fuel when it has nothing to smelt, so these numbers only hold for a steady supply. If items trickle in, collect them into batches first, or most of the fuel is wasted.
+
+**Item sorter.** A hopper under the stream, pointing into a comparator's hopper, holds 41 of the item plus 4 named fillers. With 45 items in it the comparator gives a signal of 2, and with 46 a signal of 3. Lay the dust so that only 3 reaches the torch that locks the hopper below: it then passes on every item above 45. Unlike neighbours must not share power. Test with a stream that holds other items too.
+
+**Crafter.** It crafts on the rising edge of a pulse, and its `orientation` sets where the result goes: `orientation=down_south` faces down. It pushes the result into a container in front, and drops it on the ground when that is full, so stop the pulses or add an overflow.
 
 **Overflow.** Something always fills up. End every sorter with an overflow chest or a lava block, and stop the farm when storage is full.
 
-**Redstone parts for collecting:** observers see growth, comparators read containers, cauldrons, composters and hives, and pistons break cane, bamboo, melons, pumpkins, kelp and cactus. Pistons lose no crops but do replant nothing. Water breaks wheat, carrots, warts and most small plants.
+**Redstone parts for collecting:** observers see growth, comparators read containers, cauldrons, composters and hives, and pistons break cane, bamboo, melons, pumpkins, kelp and cactus. Pistons lose no crops but do replant nothing. Water breaks wheat, carrots, warts and most small plants. Pistons can push drops into gaps where water doesn't reach, so check for stuck items.
 
 **Blocks.** Lava over water flow makes cobblestone, lava next to blue ice over soul soil makes basalt, and a lava source touched by water makes obsidian. Something still has to break them: a player, TNT, or a wither.
 

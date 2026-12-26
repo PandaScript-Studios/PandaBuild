@@ -629,7 +629,11 @@ impl Bench<'_> {
             .map(|(id, n)| format!("{id} {:.0}/h ({n} items)", n as f64 / hours))
             .collect();
         if !used.is_empty() {
-            writeln!(out, "\nUsed up from the containers' starting contents: {}", used.join(", "))?;
+            writeln!(
+                out,
+                "\nUsed up, net, from the containers' starting contents: {}",
+                used.join(", ")
+            )?;
         }
         if !left.is_empty() {
             writeln!(out, "\nStill inside other containers: {}", list(&left))?;
@@ -676,15 +680,47 @@ impl Bench<'_> {
         Ok(())
     }
 
+    /// The blocks that hold the most of the given entity positions.
+    fn busiest<'v>(&self, positions: impl Iterator<Item = &'v Value>, most: usize) -> String {
+        let mut places: BTreeMap<Vec<i64>, usize> = BTreeMap::new();
+        for place in positions {
+            let at = place.as_array().into_iter().flatten().filter_map(Value::as_f64);
+            let at = at.zip(self.origin).map(|(v, o)| v.floor() as i64 - o as i64).collect();
+            *places.entry(at).or_default() += 1;
+        }
+        let mut places: Vec<_> = places.into_iter().collect();
+        places.sort_by_key(|p| std::cmp::Reverse(p.1));
+        let some: Vec<_> = places
+            .iter()
+            .take(most)
+            .map(|(p, n)| format!("({} {} {}) x{n}", p[0], p[1], p[2]))
+            .collect();
+        some.join(", ")
+    }
+
     fn report_entities(&mut self, out: &mut String) -> Result<()> {
         self.rcon.run("data modify storage pandabuild:test drops set value []")?;
-        self.rcon.run(
-            "execute as @e[type=item,distance=0..] run data modify storage pandabuild:test drops append from entity @s Item",
-        )?;
-        let mut drops = Counts::new();
-        count(&self.stored()?["drops"], &mut drops);
-        if !drops.is_empty() {
-            writeln!(out, "Lying on the ground, not collected: {}", list(&drops))?;
+        self.rcon
+            .run("execute as @e[type=item,distance=0..] run data modify storage pandabuild:test drops append from entity @s")?;
+        let stored = self.stored()?;
+        let items = stored["drops"].as_array().into_iter().flatten();
+        // Items on their way to a hopper are young; older ones are stuck.
+        let (moving, stuck): (Vec<_>, Vec<_>) = items.partition(|i| i["Age"].as_i64().is_some_and(|age| age < 1200));
+        for (title, found) in [("under a minute old", moving), ("older than a minute", stuck)] {
+            if found.is_empty() {
+                continue;
+            }
+            let mut drops = Counts::new();
+            for item in &found {
+                count(&item["Item"], &mut drops);
+            }
+            let places = self.busiest(found.iter().map(|i| &i["Pos"]), 6);
+            writeln!(
+                out,
+                "Lying on the ground, {title}: {}. Most stacks at: {}",
+                list(&drops),
+                places
+            )?;
         }
         const SAYS: &str = " has the following entity data: ";
         let reply = self
@@ -704,20 +740,9 @@ impl Bench<'_> {
             self.rcon.run(
                 "execute as @e[type=!item,type=!experience_orb,type=!player,distance=0..] run data modify storage pandabuild:test places append from entity @s Pos",
             )?;
-            let mut places: BTreeMap<Vec<i64>, usize> = BTreeMap::new();
-            for place in self.stored()?["places"].as_array().into_iter().flatten() {
-                let at = place.as_array().into_iter().flatten().filter_map(Value::as_f64);
-                let at = at.zip(self.origin).map(|(v, o)| v.floor() as i64 - o as i64).collect();
-                *places.entry(at).or_default() += 1;
-            }
-            let mut places: Vec<_> = places.into_iter().collect();
-            places.sort_by_key(|p| std::cmp::Reverse(p.1));
-            let some: Vec<_> = places
-                .iter()
-                .take(10)
-                .map(|(p, n)| format!("({} {} {}) x{n}", p[0], p[1], p[2]))
-                .collect();
-            writeln!(out, "  Most of them are at: {}", some.join(", "))?;
+            let stored = self.stored()?;
+            let places = self.busiest(stored["places"].as_array().into_iter().flatten(), 10);
+            writeln!(out, "  Most of them are at: {places}")?;
         }
         Ok(())
     }

@@ -18,7 +18,7 @@ Say whether a rate you give was measured or calculated, and for which version an
 
 | Function | What it does |
 |---|---|
-| `contents(x, y, z, {"bone_meal 64", "bucket"})` | Fills a container, one slot after another |
+| `contents(x, y, z, {"bone_meal 64", "bucket"})` | Fills a container, one slot after another. `""` leaves a slot empty, such as a furnace's input |
 | `data(x, y, z, {…})` | Sets other block data, such as a sign's text |
 | `entity(id, x, y, z, {…})` | Adds an entity, such as `entity("villager", 2, 1, 3)` |
 | `output(x, y, z, label)` | Marks a container to count. Give both halves of a double chest the same label |
@@ -54,12 +54,12 @@ If it ends in an open water stream, add a collector to measure it. A stream can 
 
 - **Items per hour** for each output, over the whole run and over the second half. If the second half is much lower, something is filling up or getting stuck.
 - **Clogged containers** and items still inside hoppers.
-- **Items on the ground** that nothing collected.
-- **Blocks that broke** soon after pasting: torches with no support, washed-away dust, cane without water.
+- **Items on the ground**, and where. Those under a minute old may still be on their way. Older ones are stuck. Items vanish after 5 minutes, so a steady loss shows up only as the last few minutes' worth.
+- **Blocks that changed** soon after pasting. Observers fire once when pasted, so machines run one cycle at the start. Look for things that broke: torches with no support, washed-away dust, cane without water.
 - **Entities alive at the end** and where they stand. In a mob farm, one type filling the cap means it can't leave. In any other farm, the positions show which dark spots need light.
-- **Items used up** per hour from containers that aren't outputs, such as bone meal or fuel.
+- **Items used up** per hour from the containers' starting contents, such as bone meal or fuel. This is the net change: a farm that refills its own fuel shows less.
 - **Experience** per hour that reached the player, and what was left lying around.
-- **Watched blocks**, tick by tick, and the reply to every timed command.
+- **Watched blocks**, tick by tick, and the reply to every `at` command. "Another block" means that a different block is there, such as a piston head. To see what an `every` command does, run it once with `at` as well. The server shortens long replies.
 
 Outputs are emptied about 20 times during a run, so a small chest is enough for a test. The storage the player needs is a separate question.
 
@@ -80,7 +80,7 @@ The player floats in creative mode and does nothing by itself. Use `every` for i
 ```lua
 -- Hit everything in the kill chamber once a second with a Looting III sword.
 -- This counts as the player's kill, so rare drops and experience work.
-at(0, "item replace entity @p weapon with diamond_sword[enchantments={looting:3}]")
+at(0, "item replace entity @p weapon with netherite_sword[enchantments={looting:3}]")
 every(20, "execute positioned ~ ~-60 ~ as @e[type=wither_skeleton,distance=..4] run damage @s 8 minecraft:player_attack by @p")
 -- Hand a piglin its next gold ingot
 every(120, "summon item ~2.5 ~1 ~2.5 {Item:{id:'minecraft:gold_ingot',count:1}}")
@@ -109,6 +109,7 @@ Any other key in `spigot.yml`, `bukkit.yml` or Paper's world defaults works the 
 
 - The world is empty, so every mob spawns in the farm. In survival, caves within 128 blocks take part of the mob cap until they are lit up.
 - The world is flat and empty and has one biome. There are no slime chunks to rely on, no real structures and no portals to another dimension. Raids and trades can't be measured.
+- The nether has its bedrock roof at y 127, so build below it. A farm on top of the roof can't be tested.
 - A structure's spawns apply everywhere in the test, not only inside its real bounds. Keep the farm inside them yourself.
 - Nothing is lagging. On a busy server, everything runs slower.
 
@@ -119,7 +120,7 @@ These are for normal settings. Test anything that matters.
 - A hopper moves 2.5 items per second, 9,000 per hour. One hopper line is the limit for everything that flows through it; add lines or use water.
 - Redstone components work in steps of 2 game ticks. An observer pulses for 2 ticks, 2 ticks after the change it saw.
 - Dust carries a signal 15 blocks. A repeater restores it.
-- Water flows 7 blocks from its source, and a source every 8 blocks keeps items moving.
+- Water flows 7 blocks from its source, and a source every 8 blocks keeps items moving. Over other source water it spreads only 1 block. A removed source comes back only between two others.
 - Hostile mobs need light level 0, a solid full block below and two free blocks. They spawn 24 to 128 blocks from the player, and stand still when more than 32 away.
 - A fall of 23 blocks or more kills most ordinary mobs. Endermen and witches need more.
 - Hoppers collect items through mud and soul sand, because those blocks are slightly lower than a full block.
