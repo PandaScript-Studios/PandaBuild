@@ -1,17 +1,18 @@
 # Farms and redstone
 
-You design the farm. PandaBuild has no ready-made ones: it runs yours on a private, real Minecraft server and tells you what happened. Read the building guide too for the script basics and for making the farm look good.
+You design the farm. PandaBuild has no ready-made ones: it runs yours on a private, real Minecraft server and tells you what happened. Read the building guide too for the script basics and for making the farm look good, and the farm mechanics guide (`guide` with topic `farms`) for how each kind of farm works and how to calculate its output.
 
 ## How to work
 
 1. **Ask what matters.** Game version, survival-friendly or not, rough size, AFK or not, and any server settings that differ from normal: hopper speed, mob caps, simulation distance, game rules. If the user has the server's folder on this computer, use `config_from`.
 2. **Write down the mechanic** in one or two sentences: what makes the item, what triggers collection, how items travel and where they end up. If you can't, the build won't work either.
-3. **Build one module** (one slice, one cell), mark its output, and `test` it. Fix it until it works for hours without losing items.
-4. **Repeat the module** with `part`, connect storage, and test the whole farm.
-5. **Check throughput.** Compare items per hour with what the hoppers can carry.
-6. **Decorate last**, then test again. Decoration often blocks light, spawning space or redstone.
+3. **Calculate the output** before building. `facts` has the game's exact drops, spawn odds and recipes, and the farm mechanics guide has the growth and spawning formulas.
+4. **Build one module** (one slice, one cell), mark its output, and `test` it. Fix it until it works for hours without losing items.
+5. **Repeat the module** with `part`, connect storage, and test the whole farm.
+6. **Compare** the measured rate with your calculation, and with what the hoppers can carry. Explain any large gap.
+7. **Decorate last**, then test again. Decoration often blocks light, spawning space or redstone.
 
-Never tell the user a rate you haven't measured. Say which version and settings it was measured with.
+Say whether a rate you give was measured or calculated, and for which version and settings.
 
 ## Script functions for farms
 
@@ -26,9 +27,12 @@ Never tell the user a rate you haven't measured. Say which version and settings 
 | `schematic("farm.schem")` | Loads a WorldEdit schematic from the script's folder as a part, contents included. Its lowest corner is `0, 0, 0` |
 | `at(tick, command)` | Runs a command during a test. `~` is relative to the script's `0, 0, 0` |
 
+| `every(ticks, command)` | Repeats a command during a test, first after that many ticks |
+| `biome("nether_wastes", "fortress")` | Where the test runs. The biome sets the dimension. The optional structure replaces its spawns with the structure's, everywhere |
+
 Redstone dust connects by itself. Set the other directions yourself: `hopper[facing=west]`, `observer[facing=south]` (`facing` is the side that watches; power leaves the opposite side), `repeater[facing=south,delay=2]` (the signal leaves on the side opposite `facing`), `piston[facing=up]`.
 
-`output`, `watch`, `contents`, `data` and `entity` work inside a `part` and turn with it. `at` and `player` only affect tests. `contents`, `data` and `entity` are exported too.
+`output`, `watch`, `contents`, `data` and `entity` work inside a `part` and turn with it. `at`, `every`, `player` and `biome` only affect tests. `contents`, `data` and `entity` are exported too.
 
 ### Starting from an existing farm
 
@@ -53,6 +57,8 @@ If it ends in an open water stream, add a collector to measure it. A stream can 
 - **Items on the ground** that nothing collected.
 - **Blocks that broke** soon after pasting: torches with no support, washed-away dust, cane without water.
 - **Entities alive at the end** and where they stand. In a mob farm, one type filling the cap means it can't leave. In any other farm, the positions show which dark spots need light.
+- **Items used up** per hour from containers that aren't outputs, such as bone meal or fuel.
+- **Experience** per hour that reached the player, and what was left lying around.
 - **Watched blocks**, tick by tick, and the reply to every timed command.
 
 Outputs are emptied about 20 times during a run, so a small chest is enough for a test. The storage the player needs is a separate question.
@@ -66,6 +72,21 @@ at(20, "setblock ~4 ~1 ~0 redstone_block")
 at(24, "setblock ~4 ~1 ~0 air")
 watch(9, 1, 0, "output lamp")
 ```
+
+### Doing what a player does
+
+The player floats in creative mode and does nothing by itself. Use `every` for its actions:
+
+```lua
+-- Hit everything in the kill chamber once a second with a Looting III sword.
+-- This counts as the player's kill, so rare drops and experience work.
+at(0, "item replace entity @p weapon with diamond_sword[enchantments={looting:3}]")
+every(20, "execute positioned ~ ~-60 ~ as @e[type=wither_skeleton,distance=..4] run damage @s 8 minecraft:player_attack by @p")
+-- Hand a piglin its next gold ingot
+every(120, "summon item ~2.5 ~1 ~2.5 {Item:{id:'minecraft:gold_ingot',count:1}}")
+```
+
+Use a real weapon's damage and speed, and keep to what a player could reach. Tell the user what the player has to do. To hit mobs whose damage cooldown matters, don't repeat faster than every 10 ticks.
 
 ### Matching the user's server
 
@@ -87,8 +108,8 @@ Any other key in `spigot.yml`, `bukkit.yml` or Paper's world defaults works the 
 ### What a test can't tell you
 
 - The world is empty, so every mob spawns in the farm. In survival, caves within 128 blocks take part of the mob cap until they are lit up.
-- It runs in the overworld in a plains biome. Nether, end and biome-specific farms can't be measured.
-- The player only floats there. Farms that need someone to hit, trade or use items can't be measured.
+- The world is flat and empty and has one biome. There are no slime chunks to rely on, no real structures and no portals to another dimension. Raids and trades can't be measured.
+- A structure's spawns apply everywhere in the test, not only inside its real bounds. Keep the farm inside them yourself.
 - Nothing is lagging. On a busy server, everything runs slower.
 
 ## Numbers worth knowing

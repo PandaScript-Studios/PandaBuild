@@ -24,6 +24,10 @@ pub struct Build {
     pub player: Option<[f64; 3]>,
     /// Commands a test runs at a given tick.
     pub actions: Vec<(u32, String)>,
+    /// Commands a test repeats, with the ticks between runs.
+    pub repeats: Vec<(u32, String)>,
+    /// Biome a test runs in, and a structure whose spawns replace the biome's own.
+    pub biome: Option<(String, Option<String>)>,
 }
 
 struct Canvas {
@@ -33,6 +37,8 @@ struct Canvas {
     log: Vec<String>,
     player: Option<[f64; 3]>,
     actions: Vec<(u32, String)>,
+    repeats: Vec<(u32, String)>,
+    biome: Option<(String, Option<String>)>,
 }
 
 type Shared = Rc<RefCell<Canvas>>;
@@ -221,6 +227,8 @@ pub fn run(assets: Rc<Assets>, source: &str, name: &str, folder: Option<PathBuf>
         log: vec![],
         player: None,
         actions: vec![],
+        repeats: vec![],
+        biome: None,
     }));
     let lua = Lua::new();
     if let Err(e) = start(&lua, &canvas, source, name, folder) {
@@ -252,6 +260,8 @@ pub fn run(assets: Rc<Assets>, source: &str, name: &str, folder: Option<PathBuf>
         log,
         player: canvas.player,
         actions: canvas.actions,
+        repeats: canvas.repeats,
+        biome: canvas.biome,
     })
 }
 
@@ -430,12 +440,22 @@ fn start(lua: &Lua, canvas: &Shared, source: &str, name: &str, folder: Option<Pa
     });
     api!("at", |_, canvas, (tick, command): (u32, String)| {
         let mut c = canvas.borrow_mut();
-        if c.worlds.len() > 1 {
-            return Err(mlua::Error::runtime(
-                "at() can't be used inside a part, because its command wouldn't turn with it",
-            ));
-        }
+        outside_parts(&c)?;
         c.actions.push((tick, command));
+        Ok(())
+    });
+    api!("every", |_, canvas, (ticks, command): (u32, String)| {
+        let mut c = canvas.borrow_mut();
+        outside_parts(&c)?;
+        if ticks == 0 {
+            return Err(mlua::Error::runtime("every() needs at least 1 tick between runs"));
+        }
+        c.repeats.push((ticks, command.trim_start_matches('/').into()));
+        Ok(())
+    });
+    api!("biome", |_, canvas, (name, structure): (String, Option<String>)| {
+        let plain = |s: String| s.trim_start_matches("minecraft:").to_string();
+        canvas.borrow_mut().biome = Some((plain(name), structure.map(plain)));
         Ok(())
     });
     api!("print", |_, canvas, values: MultiValue| {
@@ -489,6 +509,15 @@ fn add_data(canvas: &mut Canvas, p: Pos, new: Vec<(String, Tag)>) -> LuaResult<(
     let data = canvas.world().data.entry(p).or_default();
     data.retain(|(k, _)| !new.iter().any(|(n, _)| n == k));
     data.extend(new);
+    Ok(())
+}
+
+fn outside_parts(canvas: &Canvas) -> LuaResult<()> {
+    if canvas.worlds.len() > 1 {
+        return Err(mlua::Error::runtime(
+            "commands can't be used inside a part, because they wouldn't turn with it",
+        ));
+    }
     Ok(())
 }
 

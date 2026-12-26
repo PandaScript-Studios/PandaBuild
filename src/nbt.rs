@@ -147,7 +147,7 @@ pub fn read_tag(path: &Path) -> Result<Tag> {
     value(kind, &mut from)
 }
 
-fn json(tag: Tag) -> Value {
+pub fn json(tag: Tag) -> Value {
     match tag {
         Tag::Byte(v) => v.into(),
         Tag::Short(v) => v.into(),

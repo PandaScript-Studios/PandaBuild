@@ -125,6 +125,7 @@ end)
 | `blocks` | Finds blocks by name or by closest colour |
 | `build` | Runs a script and reports mistakes with suggestions, such as "Close names: oak_planks" |
 | `render` | Takes pictures from any angle, at eye height, cut open, by day, at sunset or at night |
+| `facts` | Looks up exact drops, spawn odds and recipes in the game's own files |
 | `test` | Runs a farm on a private Minecraft server and measures it |
 | `export` | Writes `.schem` and `.litematic` files |
 
@@ -149,9 +150,10 @@ Every picture is a PandaBuild render of [`examples/spawn`](examples/spawn).
 
 <img src="docs/farms.webp" alt="A four-level sugar cane farm, and a cutaway showing its canes, pistons, observers and water" width="100%">
 
-Agents can design farms too, and PandaBuild checks them by running them on a **real Minecraft server** on your computer. It pastes the farm into an empty world, adds a player, fast-forwards and reports:
+Agents can design farms too, from scratch. They get a [guide to how every common farm type works](FARMS.md) and the game's exact drop, spawn and recipe numbers, so they can **calculate the output before building**. PandaBuild then checks the farm by running them on a **real Minecraft server** on your computer. It pastes the farm into an empty world, adds a player, fast-forwards and reports:
 
 - items per hour at every output, and whether the rate holds up
+- what the farm uses up, and the experience it gives
 - clogged hoppers, items left on the ground and blocks that broke
 - redstone timing, tick by tick
 - mobs that spawned where they shouldn't, or can't get out
@@ -175,7 +177,7 @@ claude mcp add --scope user pandabuild \
 
 `PANDABUILD_EULA=true` means you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA). Paper needs Java 21, or Java 25 for Minecraft 26; set `PANDABUILD_JAVA` if that isn't your default `java`. If you added `pandabuild` before, run `claude mcp remove pandabuild -s user` first.
 
-The test world is empty, so mob farms do better there than in a world with unlit caves nearby. Nether and end farms can't be measured yet. The [farm guide](REDSTONE.md) has the details, and [`examples/farms`](examples/farms) has this farm and a mob tower.
+The test world is empty, so mob farms do better there than in a world with unlit caves nearby. Tests can run in any nether, end or overworld biome, and with a structure's own spawns, such as a fortress. Raids, trading and slime chunks can't be measured yet. The [redstone and testing guide](REDSTONE.md) has the details, and [`examples/farms`](examples/farms) has this farm and a mob tower.
 
 ## Paste it in game
 
@@ -197,8 +199,9 @@ pandabuild build examples/spawn/main.luau \
 |---|---|
 | `pandabuild build <script>` | Runs a script. Add `--view` for pictures and `--export` for files |
 | `pandabuild blocks --near 7a6b5c` | Lists blocks closest to a colour |
+| `pandabuild facts wither_skeleton` | Looks up drops, spawns and recipes |
 | `pandabuild test <script>` | Runs a farm on a test server. Add `--set` for settings, `--config-from` for your server folder |
-| `pandabuild guide` | Prints the guide that agents read |
+| `pandabuild guide` | Prints the guide that agents read. Add `--redstone` or `--farms` for the other two |
 | `pandabuild mcp` | Starts the MCP server |
 
 ## Good to know

@@ -100,6 +100,13 @@ pub fn test(build: &Build, options: &Options) -> Result<String> {
     let in_range = bench.place(min, max)?;
     bench.started_at = bench.time()?;
 
+    for (i, (ticks, command)) in build.repeats.iter().enumerate() {
+        let reply = bench.rcon.run(&format!("schedule function pandabuild:repeat{i} {ticks}t"))?;
+        if !reply.contains("Scheduled") {
+            bail!("every({ticks}, \"{command}\") is not a valid command");
+        }
+    }
+
     let total = (options.minutes * 1200.0).round().max(options.trace as f64) as u32;
     let trace = bench.trace(options.trace)?;
     let broken = bench.broken(options.trace.max(40))?;
@@ -168,8 +175,9 @@ pub fn test(build: &Build, options: &Options) -> Result<String> {
             "WARNING: \"{label}\" filled up between counts, so the real rate is higher. Use a larger output or a shorter test."
         )?;
     }
-    bench.report_containers(&mut out, &containers)?;
+    bench.report_containers(&mut out, &containers, hours)?;
     bench.report_entities(&mut out)?;
+    bench.report_experience(&mut out, hours)?;
     out += &broken;
     let late = bench.changed()?;
     if !late.is_empty() && broken.is_empty() {
@@ -583,14 +591,18 @@ impl Bench<'_> {
         (counts, stored.as_array().is_some_and(|l| l.len() >= slots(name)))
     }
 
-    fn report_containers(&mut self, out: &mut String, containers: &[Pos]) -> Result<()> {
+    fn report_containers(&mut self, out: &mut String, containers: &[Pos], hours: f64) -> Result<()> {
         let mut left = Counts::new();
+        let mut before = Counts::new();
         let mut clogged = vec![];
         self.function("containers")?;
         let stored = self.stored()?;
         for (i, &p) in containers.iter().enumerate() {
             if self.build.world.outputs.iter().any(|o| o.0 == p) {
                 continue;
+            }
+            for (_, items) in self.build.world.data.get(&p).into_iter().flatten().filter(|d| d.0 == "Items") {
+                count(&crate::nbt::json(items.clone()), &mut before);
             }
             let (counts, full) = self.items(p, &stored[format!("container{i}")]);
             if full {
@@ -599,6 +611,15 @@ impl Bench<'_> {
             for (id, n) in counts {
                 *left.entry(id).or_default() += n;
             }
+        }
+        let used: Vec<_> = before
+            .iter()
+            .map(|(id, &n)| (id, n.saturating_sub(left.get(id).copied().unwrap_or(0))))
+            .filter(|&(_, n)| n > 0)
+            .map(|(id, n)| format!("{id} {:.0}/h ({n} items)", n as f64 / hours))
+            .collect();
+        if !used.is_empty() {
+            writeln!(out, "\nUsed up from the containers' starting contents: {}", used.join(", "))?;
         }
         if !left.is_empty() {
             writeln!(out, "\nStill inside other containers: {}", list(&left))?;
@@ -620,6 +641,31 @@ impl Bench<'_> {
         Ok(())
     }
 
+    /// Experience the player picked up, and what was still lying around.
+    fn report_experience(&mut self, out: &mut String, hours: f64) -> Result<()> {
+        self.rcon
+            .run("data modify storage pandabuild:test xp set from entity @p XpTotal")?;
+        self.rcon.run("data modify storage pandabuild:test orbs set value []")?;
+        self.rcon.run(
+            "execute as @e[type=experience_orb,distance=0..] run data modify storage pandabuild:test orbs append from entity @s",
+        )?;
+        let stored = self.stored()?;
+        let taken = stored["xp"].as_i64().unwrap_or(0);
+        let orbs = stored["orbs"].as_array().into_iter().flatten();
+        // An orb can stand for several equal ones.
+        let lying: i64 = orbs
+            .map(|o| o["Value"].as_i64().unwrap_or(0) * o["Count"].as_i64().unwrap_or(1))
+            .sum();
+        if taken + lying > 0 {
+            writeln!(
+                out,
+                "Experience: {:.0}/h reached the player ({taken} points), {lying} points still lying around",
+                taken as f64 / hours
+            )?;
+        }
+        Ok(())
+    }
+
     fn report_entities(&mut self, out: &mut String) -> Result<()> {
         self.rcon.run("data modify storage pandabuild:test drops set value []")?;
         self.rcon.run(
@@ -633,7 +679,7 @@ impl Bench<'_> {
         const SAYS: &str = " has the following entity data: ";
         let reply = self
             .rcon
-            .run("execute as @e[type=!item,type=!player,distance=0..] run data get entity @s Air")?;
+            .run("execute as @e[type=!item,type=!experience_orb,type=!player,distance=0..] run data get entity @s Air")?;
         let mut alive = Counts::new();
         let mut names: Vec<_> = reply.split(SAYS).collect();
         names.pop();
@@ -646,7 +692,7 @@ impl Bench<'_> {
             writeln!(out, "Entities at the end: {}", list(&alive))?;
             self.rcon.run("data modify storage pandabuild:test places set value []")?;
             self.rcon.run(
-                "execute as @e[type=!item,type=!player,distance=0..] run data modify storage pandabuild:test places append from entity @s Pos",
+                "execute as @e[type=!item,type=!experience_orb,type=!player,distance=0..] run data modify storage pandabuild:test places append from entity @s Pos",
             )?;
             let mut places: BTreeMap<Vec<i64>, usize> = BTreeMap::new();
             for place in self.stored()?["places"].as_array().into_iter().flatten() {

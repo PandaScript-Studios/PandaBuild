@@ -2,7 +2,7 @@
 
 You are the builder. PandaBuild gives you blocks, maths and eyes; it has no ready-made trees, houses or styles. Every shape and block choice is yours, so decide what the build is before writing code.
 
-For farms and anything with redstone, also read the redstone guide (`guide` with topic `redstone`).
+For farms and anything with redstone, also read the redstone guide (`guide` with topic `redstone`) and the farm mechanics guide (topic `farms`).
 
 ## How to work
 

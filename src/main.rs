@@ -2,6 +2,7 @@ mod assets;
 mod bench;
 mod blocks;
 mod export;
+mod facts;
 mod import;
 mod mcp;
 mod nbt;
@@ -73,11 +74,16 @@ enum Command {
         #[arg(long, default_value_t = 40)]
         limit: usize,
     },
+    /// Look up drops, spawns and recipes of a mob, block, item, biome, structure or loot table
+    Facts { search: String },
     /// Print the building guide and script reference
     Guide {
         /// Print the guide to farms, redstone and testing instead
         #[arg(long)]
         redstone: bool,
+        /// Print how each kind of farm works and how to calculate its output instead
+        #[arg(long, conflicts_with = "redstone")]
+        farms: bool,
     },
     /// Serve AI agents over MCP (stdio)
     Mcp {
@@ -118,6 +124,7 @@ impl ServerArgs {
     }
 }
 
+pub const FARM_GUIDE: &str = include_str!("../FARMS.md");
 pub const REDSTONE_GUIDE: &str = include_str!("../REDSTONE.md");
 pub const GUIDE: &str = include_str!("../GUIDE.md");
 
@@ -125,7 +132,9 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let load = || Assets::load(cli.jar.clone()).map(Rc::new);
     match cli.command {
-        Command::Guide { redstone } => println!("{}", if redstone { REDSTONE_GUIDE } else { GUIDE }),
+        Command::Guide { farms: true, .. } => println!("{FARM_GUIDE}"),
+        Command::Guide { redstone: true, .. } => println!("{REDSTONE_GUIDE}"),
+        Command::Guide { .. } => println!("{GUIDE}"),
         Command::Mcp { server } => mcp::serve(cli.jar, server)?,
         Command::Test {
             script,
@@ -147,6 +156,7 @@ fn main() -> Result<()> {
             };
             println!("{}", bench::test(&build, &options)?);
         }
+        Command::Facts { search } => println!("{}", facts::Data::load(&load()?.jar)?.find(&search)?),
         Command::Blocks { search, near, limit } => println!("{}", find_blocks(&*load()?, &search, near.as_deref(), limit)?),
         Command::Build {
             script,

@@ -88,6 +88,7 @@ impl std::fmt::Display for BlockState {
 }
 
 pub struct Assets {
+    pub jar: PathBuf,
     files: FxHashMap<String, Vec<u8>>,
     pub version: String,
     pub data_version: i32,
@@ -128,6 +129,7 @@ impl Assets {
             );
         }
         Ok(Self {
+            jar,
             files,
             version: version["name"].as_str().context("version.json has no name")?.into(),
             data_version: version["world_version"]
@@ -726,6 +728,10 @@ const BOOL: &[&str] = &["false", "true"];
 const SIXTEEN: &[&str] = &[
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15",
 ];
+const TWENTY_SIX: &[&str] = &[
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21",
+    "22", "23", "24", "25",
+];
 
 /// Real properties that don't change the model, so the state files leave them out.
 fn extra_properties(name: &str) -> Vec<(&'static str, &'static [&'static str])> {
@@ -761,6 +767,12 @@ fn extra_properties(name: &str) -> Vec<(&'static str, &'static [&'static str])> 
     }
     if name.ends_with("shulker_box") {
         out.push(("facing", &["up", "down", "north", "east", "south", "west"]));
+    }
+    if name == "sugar_cane" || name == "cactus" {
+        out.push(("age", SIXTEEN));
+    }
+    if ["kelp", "cave_vines", "twisting_vines", "weeping_vines"].contains(&name) {
+        out.push(("age", TWENTY_SIX));
     }
     if name == "water" || name == "lava" {
         out.push(("level", SIXTEEN));

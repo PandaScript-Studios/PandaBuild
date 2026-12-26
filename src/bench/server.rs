@@ -2,6 +2,7 @@
 
 use super::Options;
 use crate::export;
+use crate::facts;
 use crate::script::Build;
 use crate::world::{AIR, Pos};
 use anyhow::{Context, Result, bail};
@@ -96,7 +97,11 @@ pub fn start(build: &Build, options: &Options, containers: &[Pos]) -> Result<Ser
 
     let gamerules = configure(&folder, options)?;
     let _ = fs::remove_dir_all(folder.join("world"));
-    data_pack(build, containers, &folder.join("world/datapacks/pandabuild"), &version)?;
+    let pack = folder.join("world/datapacks/pandabuild");
+    data_pack(build, options.height, containers, &pack, &version)?;
+    if let Some((biome, structure)) = &build.biome {
+        surroundings(&folder, biome, structure.as_deref(), &pack.join("data/minecraft"))?;
+    }
     let password: String = format!("{:032x}", rand_seed()?);
     let (port, rcon_port) = free_ports()?;
     write_properties(&folder, options, port, rcon_port, &password)?;
@@ -349,8 +354,65 @@ pub fn check_files(build: &Build) -> usize {
     build.world.cells().len().div_ceil(CHECKS_PER_FILE)
 }
 
+/// Makes the test world an empty one of the given biome, in the dimension it belongs to.
+///
+/// The main world is replaced rather than moving the player, so everything else works the same everywhere.
+fn surroundings(folder: &Path, biome: &str, structure: Option<&str>, data: &Path) -> Result<()> {
+    // The server unpacks its own jar, with the game's data, on its first run.
+    let jars = fs::read_dir(folder.join("versions"))?.filter_map(|d| fs::read_dir(d.ok()?.path()).ok());
+    let jar = jars
+        .flatten()
+        .find_map(|f| f.ok().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "jar")))
+        .context("the server has no unpacked jar")?;
+    let mut zip = zip::ZipArchive::new(fs::File::open(jar)?)?;
+    let mut read = |path: &str| -> Result<Option<Value>> {
+        match zip.by_name(&format!("data/minecraft/{path}.json")) {
+            Ok(mut file) => {
+                let mut text = String::new();
+                file.read_to_string(&mut text)?;
+                Ok(Some(serde_json::from_str(&text)?))
+            }
+            Err(zip::result::ZipError::FileNotFound) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    };
+    let mut own = read(&format!("worldgen/biome/{biome}"))?.with_context(|| format!("no biome is called \"{biome}\""))?;
+    let id = format!("minecraft:{biome}");
+    let mut dimension = "overworld";
+    for (tag, name) in [("is_nether", "the_nether"), ("is_end", "the_end")] {
+        let members = read(&format!("tags/worldgen/biome/{tag}"))?.with_context(|| format!("no biome tag {tag}"))?;
+        if members["values"].as_array().is_some_and(|v| v.contains(&json!(id))) {
+            dimension = name;
+        }
+    }
+    // As the main world, the end would get a dragon.
+    let mut kind = read(&format!("dimension_type/{dimension}"))?.with_context(|| format!("no dimension type {dimension}"))?;
+    if kind["has_ender_dragon_fight"] == true {
+        kind["has_ender_dragon_fight"] = false.into();
+        fs::create_dir_all(data.join("dimension_type"))?;
+        fs::write(data.join(format!("dimension_type/{dimension}.json")), kind.to_string())?;
+    }
+    let world = json!({
+        "type": format!("minecraft:{dimension}"),
+        "generator": {"type": "minecraft:flat", "settings": {"layers": [], "biome": id}},
+    });
+    fs::create_dir_all(data.join("dimension"))?;
+    fs::write(data.join("dimension/overworld.json"), world.to_string())?;
+    if let Some(structure) = structure {
+        let found = read(&format!("worldgen/structure/{structure}"))?
+            .with_context(|| format!("no structure is called \"{structure}\""))?;
+        let spawns = found["spawn_overrides"].as_object().filter(|s| !s.is_empty());
+        for (category, list) in spawns.with_context(|| format!("{structure} has no spawns of its own"))? {
+            facts::natural_spawns(&mut own)[category] = list["spawns"].clone();
+        }
+        fs::create_dir_all(data.join("worldgen/biome"))?;
+        fs::write(data.join(format!("worldgen/biome/{biome}.json")), own.to_string())?;
+    }
+    Ok(())
+}
+
 /// The build as a structure, plus functions that find blocks which are no longer what was placed.
-fn data_pack(build: &Build, containers: &[Pos], folder: &Path, version: &Value) -> Result<()> {
+fn data_pack(build: &Build, height: i32, containers: &[Pos], folder: &Path, version: &Value) -> Result<()> {
     let data = folder.join("data/pandabuild");
     for sub in ["structure", "function", "tags/entity_type"] {
         fs::create_dir_all(data.join(sub))?;
@@ -379,6 +441,10 @@ fn data_pack(build: &Build, containers: &[Pos], folder: &Path, version: &Value) 
     fs::write(data.join("function/outputs.mcfunction"), outputs)?;
     let all: String = containers.iter().enumerate().map(|(i, &p)| copy("container", i, p)).collect();
     fs::write(data.join("function/containers.mcfunction"), all)?;
+    for (i, (ticks, command)) in build.repeats.iter().enumerate() {
+        let text = format!("schedule function pandabuild:repeat{i} {ticks}t\nexecute positioned 0 {height} 0 run {command}\n");
+        fs::write(data.join(format!("function/repeat{i}.mcfunction")), text)?;
+    }
     for (i, cells) in build.world.cells().chunks(CHECKS_PER_FILE).enumerate() {
         let mut text = String::new();
         for (j, &(p, id)) in cells.iter().enumerate().filter(|(_, c)| c.1 > AIR) {

@@ -2,7 +2,7 @@
 
 use crate::assets::Assets;
 use crate::script::{self, Build};
-use crate::{GUIDE, REDSTONE_GUIDE, ServerArgs, bench, export, find_blocks, render, render_views};
+use crate::{FARM_GUIDE, GUIDE, REDSTONE_GUIDE, ServerArgs, bench, export, facts, find_blocks, render, render_views};
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ struct Server {
     jar: Option<PathBuf>,
     test_server: ServerArgs,
     assets: Option<Rc<Assets>>,
+    facts: Option<facts::Data>,
     build: Option<Build>,
 }
 
@@ -24,6 +25,7 @@ pub fn serve(jar: Option<PathBuf>, test_server: ServerArgs) -> Result<()> {
         jar,
         test_server,
         assets: None,
+        facts: None,
         build: None,
     };
     let mut out = std::io::stdout().lock();
@@ -56,7 +58,7 @@ impl Server {
                     "protocolVersion": if PROTOCOLS.contains(&asked) { asked } else { PROTOCOLS[0] },
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "pandabuild", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "Design Minecraft builds by writing Luau scripts, look at the renders, fix what is weak, then export. Call guide before the first build, and guide with topic redstone before a farm or redstone build, which you then check with test.",
+                    "instructions": "Design Minecraft builds by writing Luau scripts, look at the renders, fix what is weak, then export. Call guide before the first build, and guide with topics redstone and farms before a farm or redstone build. Calculate a farm's output with facts, then check it with test.",
                 })
             }
             "ping" => json!({}),
@@ -94,6 +96,7 @@ impl Server {
             "guide" => Ok(vec![text(
                 match args["topic"].as_str() {
                     Some("redstone") => REDSTONE_GUIDE,
+                    Some("farms") => FARM_GUIDE,
                     _ => GUIDE,
                 }
                 .into(),
@@ -107,6 +110,14 @@ impl Server {
                     limit,
                 )?;
                 Ok(vec![text(found)])
+            }
+            "facts" => {
+                let jar = self.assets()?.jar.clone();
+                if self.facts.is_none() {
+                    self.facts = Some(facts::Data::load(&jar)?);
+                }
+                let facts = self.facts.as_ref().context("game data failed to load")?;
+                Ok(vec![text(facts.find(args["search"].as_str().unwrap_or(""))?)])
             }
             "build" => {
                 let assets = self.assets()?;
@@ -173,9 +184,9 @@ fn tools() -> Value {
     json!([
         {
             "name": "guide",
-            "description": "How to design a professional looking build, and the full script reference. Read this before writing a script. For farms and redstone, read the redstone topic too.",
+            "description": "How to design a professional looking build, and the full script reference. Read this before writing a script. For redstone, read the redstone topic too, and for farms also the farms topic: how every kind of farm works and how to calculate its output.",
             "inputSchema": {"type": "object", "properties": {
-                "topic": {"type": "string", "enum": ["building", "redstone"], "description": "Default building"},
+                "topic": {"type": "string", "enum": ["building", "redstone", "farms"], "description": "Default building"},
             }},
         },
         {
@@ -186,6 +197,13 @@ fn tools() -> Value {
                 "near": {"type": "string", "description": "Hex colour to sort by, such as 7a6b5c"},
                 "limit": {"type": "integer", "description": "Default 40"},
             }},
+        },
+        {
+            "name": "facts",
+            "description": "Look up exact numbers in the game's own files: average drops (plain and with Looting or Fortune III), where a mob spawns and with what odds, a biome's or structure's spawn list, and recipes that make or use an item. Use it to calculate a farm's output instead of relying on memory.",
+            "inputSchema": {"type": "object", "properties": {
+                "search": {"type": "string", "description": "One name, such as wither_skeleton, wheat, bone_meal, basalt_deltas, fortress or piglin_bartering"},
+            }, "required": ["search"]},
         },
         {
             "name": "build",
@@ -203,7 +221,7 @@ fn tools() -> Value {
         },
         {
             "name": "test",
-            "description": "Run the last build on a private, real Minecraft server and report what it does: items per hour at each output, clogged containers, items left on the ground, blocks that broke, and tick-by-tick changes of watched blocks. Use it on every farm and redstone build. Takes about a minute.",
+            "description": "Run the last build on a private, real Minecraft server and report what it does: items per hour at each output, items used up, experience, clogged containers, items left on the ground, blocks that broke, and tick-by-tick changes of watched blocks. Use it on every farm and redstone build. Takes about a minute.",
             "inputSchema": {"type": "object", "properties": {
                 "minutes": {"type": "number", "description": "Game time to simulate, default 60"},
                 "settings": {"type": "array", "items": {"type": "string"}, "description": "Server settings to match the user's server, as file:path=value, such as spigot:world-settings.default.ticks-per.hopper-transfer=8, spigot:world-settings.default.hopper-amount=1, paper:..., bukkit:spawn-limits.monsters=70, server:simulation-distance=10 or gamerule:randomTickSpeed=3 (gamerule:random_tick_speed=3 since 1.21.11)"},

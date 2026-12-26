@@ -5,7 +5,7 @@ use crate::assets::Assets;
 use crate::render::{Scene, View, full_fluids};
 use crate::script::{self, Build};
 use crate::world::{AIR, World};
-use crate::{ServerArgs, bench, export, nbt};
+use crate::{ServerArgs, bench, export, facts, nbt};
 use std::rc::Rc;
 
 fn run(source: &str) -> anyhow::Result<Build> {
@@ -282,4 +282,29 @@ fn an_exported_schematic_loads_back_the_same() {
     assert_eq!(b.world.cells().len(), 10);
     assert!(b.world.data.contains_key(&[6, 1, 6]));
     assert_eq!(b.world.entities[0].at, [7.0, 1.0, 6.0]);
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn facts_match_known_odds() {
+    let jar = Assets::load(std::env::var_os("PANDABUILD_JAR").map(Into::into)).unwrap().jar;
+    let facts = facts::Data::load(&jar).unwrap();
+    let find = |name| facts.find(name).unwrap();
+    assert!(find("wither_skeleton").contains("wither_skeleton_skull 0.025 (Looting III: 0.055), only when a player"));
+    assert!(find("wither_skeleton").contains("coal 0.333 (Looting III: 1.556)"));
+    assert!(find("wheat").contains("wheat_seeds 2.714 (Fortune III: 4.429), when age=7"));
+    assert!(find("diamond_ore").contains("diamond 1 (Fortune III: 2.2)"));
+    assert!(find("fortress").contains("blaze 35.7%, groups of 2-3"));
+    assert!(find("bone_meal").contains("1 bone -> 3 bone_meal"));
+    let error = facts.find("wither_skelton").unwrap_err().to_string();
+    assert!(error.contains("wither_skeleton"), "{error}");
+}
+
+#[test]
+#[ignore = "needs a Minecraft jar"]
+fn every_loot_table_can_be_read() {
+    let jar = Assets::load(std::env::var_os("PANDABUILD_JAR").map(Into::into)).unwrap().jar;
+    // Server jars hold the same data, which makes it easy to check a version whose client isn't installed.
+    let jar = std::env::var_os("PANDABUILD_DATA_JAR").map_or(jar, Into::into);
+    facts::Data::load(&jar).unwrap().check().unwrap();
 }
