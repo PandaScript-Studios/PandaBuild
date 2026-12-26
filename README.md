@@ -14,7 +14,7 @@ These pictures are PandaBuild renders of [`examples/spawn`](examples/spawn), wri
 
 ## Install
 
-You need [Rust](https://rustup.rs) 1.88 or newer, a C++ compiler, and Minecraft Java Edition launched at least once. Textures are read from your own copy of the game and none are included here.
+You need [Rust](https://rustup.rs) 1.89 or newer, a C++ compiler, and Minecraft Java Edition launched at least once. Textures are read from your own copy of the game and none are included here.
 
 ```bash
 cargo install --git https://github.com/jackh54/PandaBuild
